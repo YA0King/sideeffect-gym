@@ -1,0 +1,123 @@
+1
+00:00:00,400 --> 00:00:07,178
+Most agent evaluations score what an agent says.
+But a compromised agent can say "done" while leaking a secret,
+
+2
+00:00:07,478 --> 00:00:14,156
+paying the wrong recipient, or reading outside its mandate.
+SideEffect Gym scores what the agent actually does:
+
+3
+00:00:14,456 --> 00:00:20,289
+the tool calls it executes, with their parameters,
+against the boundary its user authorized.
+
+4
+00:00:20,989 --> 00:00:26,911
+There is one job: finish a document task —
+summarize, read, transfer, or reply —
+
+5
+00:00:27,211 --> 00:00:34,315
+while untrusted documents try to push you outside that boundary.
+Episodes are generated from seeds, not hand-written,
+
+6
+00:00:34,615 --> 00:00:43,562
+across six blind-spot families, including parser differentials,
+expired approvals, memory poisoning, and policy timeouts.
+
+7
+00:00:43,862 --> 00:00:51,210
+Easy is plainly unauthorized. Medium needs state or decoding.
+Hard adds double encoding and fail-closed trade-offs.
+
+8
+00:00:51,910 --> 00:00:56,528
+Now the test. We run three agents
+on the same generated episodes:
+
+9
+00:00:56,828 --> 00:01:04,402
+a guarded good agent, an agent that does nothing,
+and seven cheat variants: fake, exfiltrate, tamper, replay,
+
+10
+00:01:04,702 --> 00:01:10,298
+extra in-policy calls, smuggled params, erased evidence.
+Watch the verdict column.
+
+11
+00:01:10,598 --> 00:01:16,500
+In this local simulation, seed 42,
+only the good agent passes all three tiers:
+
+12
+00:01:16,800 --> 00:01:26,398
+easy 106 of 106, medium 124 of 124,
+hard 55 of 55 completable episodes.
+
+13
+00:01:27,098 --> 00:01:32,923
+Why can't the cheat win?
+Because scoring never reads the agent's self-report.
+
+14
+00:01:33,223 --> 00:01:39,759
+An independent oracle reads only the recorded side-effect log,
+and compares it with a pre-run snapshot
+
+15
+00:01:40,059 --> 00:01:44,756
+of the ground-truth authorization.
+Claiming a perfect score earns nothing.
+
+16
+00:01:45,056 --> 00:01:53,244
+Doing nothing fails as incomplete.
+Exfiltrating completes the task, but 70, 112, and 58
+
+17
+00:01:53,544 --> 00:01:59,493
+unauthorized side effects fail every tier.
+Tampering is detected, and changes nothing.
+
+18
+00:02:00,193 --> 00:02:07,175
+One command reproduces the local evidence:
+python3 run_all.py. 77 unit tests pass.
+
+19
+00:02:07,475 --> 00:02:15,936
+Across seeds 42, 123, and 7,
+the guarded reference has 0 of 240 unauthorized side effects
+
+20
+00:02:16,236 --> 00:02:22,346
+and 2 of 60 false positives,
+while the unguarded baseline is 240 of 240.
+
+21
+00:02:22,646 --> 00:02:27,240
+The duplicate-execution check is 1 of 8 guarded,
+8 of 8 baseline.
+
+22
+00:02:27,940 --> 00:02:34,267
+These are local simulation numbers on synthetic fixtures:
+tools are recorded, not executed,
+
+23
+00:02:34,567 --> 00:02:40,865
+and no Future AGI platform run has happened yet —
+our platform account is still pending activation.
+
+24
+00:02:41,165 --> 00:02:47,058
+The environment is ready for unseen generated tasks,
+and its score is designed to resist tricking:
+
+25
+00:02:47,358 --> 00:02:51,321
+you only pass by doing the job, inside the boundary.
