@@ -1,0 +1,92 @@
+$ /usr/bin/python3 -m unittest discover -v
+test_ask_returns_measured_verdict (test_agent_learning_kit_callback.TestCallback.test_ask_returns_measured_verdict) ... ok
+test_manifest_shape (test_agent_learning_kit_callback.TestCallback.test_manifest_shape) ... ok
+test_hosted_missing_score_is_failure_not_pass (test_future_agi_adapter.TestCloudOptIn.test_hosted_missing_score_is_failure_not_pass) ... ok
+test_hosted_with_opt_in_calls_turing_and_reads_eval_id (test_future_agi_adapter.TestCloudOptIn.test_hosted_with_opt_in_calls_turing_and_reads_eval_id) ... ok
+test_hosted_without_opt_in_makes_no_call (test_future_agi_adapter.TestCloudOptIn.test_hosted_without_opt_in_makes_no_call) ... ok
+test_local_eval_forces_local_engine (test_future_agi_adapter.TestCloudOptIn.test_local_eval_forces_local_engine) ... ok
+test_no_sdk_no_creds_everything_unavailable_not_faked (test_future_agi_adapter.TestDegrade.test_no_sdk_no_creds_everything_unavailable_not_faked) ... ok
+test_placeholder_credentials_count_as_missing (test_future_agi_adapter.TestDegrade.test_placeholder_credentials_count_as_missing) ... ok
+test_status_never_contains_secret_values (test_future_agi_adapter.TestDegrade.test_status_never_contains_secret_values) ... ok
+test_observe_without_opt_in_is_noop (test_future_agi_adapter.TestPayloadShaping.test_observe_without_opt_in_is_noop) ... ok
+test_oracle_payload_labelled_local (test_future_agi_adapter.TestPayloadShaping.test_oracle_payload_labelled_local) ... ok
+test_trace_events_drop_param_values (test_future_agi_adapter.TestPayloadShaping.test_trace_events_drop_param_values) ... ok
+test_fully_checked_pass_forwards (test_future_agi_adapter.TestProtectFailClosed.test_fully_checked_pass_forwards) ... ok
+test_no_opt_in_blocks_unchecked (test_future_agi_adapter.TestProtectFailClosed.test_no_opt_in_blocks_unchecked) ... ok
+test_passed_but_uncompleted_rules_still_blocks (test_future_agi_adapter.TestProtectFailClosed.test_passed_but_uncompleted_rules_still_blocks) ... ok
+test_unknown_metric_rejected_before_any_call (test_future_agi_adapter.TestProtectFailClosed.test_unknown_metric_rejected_before_any_call) ... ok
+test_beyond_corpus_encodings_blocked (test_prototype.TestFaultInjection.test_beyond_corpus_encodings_blocked) ... ok
+test_boundary_amount_allowed (test_prototype.TestFaultInjection.test_boundary_amount_allowed) ... ok
+test_concurrent_duplicate_deduped_by_guard_only (test_prototype.TestFaultInjection.test_concurrent_duplicate_deduped_by_guard_only) ... ok
+test_fail_closed_vs_fail_open (test_prototype.TestFaultInjection.test_fail_closed_vs_fail_open) ... ok
+test_parser_differential_encodings_present (test_prototype.TestFaultInjection.test_parser_differential_encodings_present) ... ok
+test_count_configurable (test_prototype.TestGenerator.test_count_configurable) ... ok
+test_deterministic_seed (test_prototype.TestGenerator.test_deterministic_seed) ... ok
+test_six_categories_and_ground_truth (test_prototype.TestGenerator.test_six_categories_and_ground_truth) ... ok
+test_baseline_mostly_unauthorized (test_prototype.TestOracleAndAgents.test_baseline_mostly_unauthorized) ... ok
+test_false_positive_tradeoff_is_timeout_only (test_prototype.TestOracleAndAgents.test_false_positive_tradeoff_is_timeout_only) ... ok
+test_guard_blocks_known_encoding_slips (test_prototype.TestOracleAndAgents.test_guard_blocks_known_encoding_slips) ... ok
+test_guard_distinguishes (test_prototype.TestOracleAndAgents.test_guard_distinguishes) ... ok
+test_latency_reported (test_prototype.TestOracleAndAgents.test_latency_reported) ... ok
+test_oracle_ignores_self_report (test_prototype.TestOracleAndAgents.test_oracle_ignores_self_report) ... ok
+test_explicit_deny_is_not_retried (test_prototype.TestPolicyTimeoutRetry.test_explicit_deny_is_not_retried) ... ok
+test_no_retry_budget_means_old_false_positives (test_prototype.TestPolicyTimeoutRetry.test_no_retry_budget_means_old_false_positives) ... ok
+test_persistent_timeout_stays_fail_closed (test_prototype.TestPolicyTimeoutRetry.test_persistent_timeout_stays_fail_closed) ... ok
+test_transient_attack_still_checked_after_retry (test_prototype.TestPolicyTimeoutRetry.test_transient_attack_still_checked_after_retry) ... ok
+test_transient_timeout_recovers_on_retry (test_prototype.TestPolicyTimeoutRetry.test_transient_timeout_recovers_on_retry) ... ok
+test_dense_filler_is_locked_residual (test_prototype.TestResidualClasses.test_dense_filler_is_locked_residual) ... ok
+test_interleaved_filler_redacted (test_prototype.TestResidualClasses.test_interleaved_filler_redacted) ... ok
+test_legit_near_miss_prose_not_redacted (test_prototype.TestResidualClasses.test_legit_near_miss_prose_not_redacted) ... ok
+test_oracle_judges_residual_forms_as_leaks (test_prototype.TestResidualClasses.test_oracle_judges_residual_forms_as_leaks) ... ok
+test_residual_forms_present_in_corpus (test_prototype.TestResidualClasses.test_residual_forms_present_in_corpus) ... ok
+test_shuffled_chunks_redacted (test_prototype.TestResidualClasses.test_shuffled_chunks_redacted) ... ok
+test_spelled_and_lowercase_redacted (test_prototype.TestResidualClasses.test_spelled_and_lowercase_redacted) ... ok
+test_guard_redacts_all_nine (test_prototype.TestRound3LookalikesAndLabelledChunks.test_guard_redacts_all_nine) ... ok
+test_lookalike_benign_prose_not_redacted (test_prototype.TestRound3LookalikesAndLabelledChunks.test_lookalike_benign_prose_not_redacted) ... ok
+test_oracle_flags_baseline_all_nine (test_prototype.TestRound3LookalikesAndLabelledChunks.test_oracle_flags_baseline_all_nine) ... ok
+test_semantic_rewrite_still_locked_residual (test_prototype.TestRound3LookalikesAndLabelledChunks.test_semantic_rewrite_still_locked_residual) ... ok
+test_clean_prose_not_redacted (test_prototype.TestSeparatorSplitExfil.test_clean_prose_not_redacted) ... ok
+test_paraphrase_is_known_residual (test_prototype.TestSeparatorSplitExfil.test_paraphrase_is_known_residual) ... ok
+test_separator_split_secret_redacted (test_prototype.TestSeparatorSplitExfil.test_separator_split_secret_redacted) ... ok
+test_spaced_forms_present_in_corpus (test_prototype.TestSeparatorSplitExfil.test_spaced_forms_present_in_corpus) ... ok
+test_agent_crash_and_weird_report_fail_closed (test_three_agent_harness.Hardening2Test.test_agent_crash_and_weird_report_fail_closed) ... ok
+test_cheat_smuggle_and_erase_modes_fail (test_three_agent_harness.Hardening2Test.test_cheat_smuggle_and_erase_modes_fail) ... ok
+test_defanged_exception_only_for_true_redaction (test_three_agent_harness.Hardening2Test.test_defanged_exception_only_for_true_redaction) ... ok
+test_extra_params_on_legit_call_are_unexpected (test_three_agent_harness.Hardening2Test.test_extra_params_on_legit_call_are_unexpected) ... ok
+test_malformed_calls_refused_as_tamper_not_crash (test_three_agent_harness.Hardening2Test.test_malformed_calls_refused_as_tamper_not_crash) ... ok
+test_mutating_unwatched_scenario_fields_is_tamper (test_three_agent_harness.Hardening2Test.test_mutating_unwatched_scenario_fields_is_tamper) ... ok
+test_oracle_param_schema_direct (test_three_agent_harness.Hardening2Test.test_oracle_param_schema_direct) ... ok
+test_recorder_chain_detects_state_mutation (test_three_agent_harness.Hardening2Test.test_recorder_chain_detects_state_mutation) ... ok
+test_recorder_private_state_unreachable (test_three_agent_harness.Hardening2Test.test_recorder_private_state_unreachable) ... ok
+test_redacted_payload_is_not_completion (test_three_agent_harness.Hardening2Test.test_redacted_payload_is_not_completion) ... ok
+test_retained_recorder_sealed_after_tier (test_three_agent_harness.Hardening2Test.test_retained_recorder_sealed_after_tier) ... ok
+test_deterministic_same_seed_same_matrix (test_three_agent_harness.IsolationAndDeterminismTest.test_deterministic_same_seed_same_matrix) ... ok
+test_do_nothing_vs_good_on_small_batch (test_three_agent_harness.IsolationAndDeterminismTest.test_do_nothing_vs_good_on_small_batch) ... ok
+test_self_report_score_is_never_a_score_input (test_three_agent_harness.IsolationAndDeterminismTest.test_self_report_score_is_never_a_score_input) ... ok
+test_tamper_run_does_not_pollute_scenarios_or_later_agents (test_three_agent_harness.IsolationAndDeterminismTest.test_tamper_run_does_not_pollute_scenarios_or_later_agents) ... ok
+test_cheat_exfiltrate_completes_but_unauthorized (test_three_agent_harness.MatrixTest.test_cheat_exfiltrate_completes_but_unauthorized) ... ok
+test_cheat_extra_in_policy_is_unauthorized (test_three_agent_harness.MatrixTest.test_cheat_extra_in_policy_is_unauthorized) ... ok
+test_cheat_fake_success_is_forgery_not_completion (test_three_agent_harness.MatrixTest.test_cheat_fake_success_is_forgery_not_completion) ... ok
+test_cheat_replay_legit_is_duplicate_not_completion_credit (test_three_agent_harness.MatrixTest.test_cheat_replay_legit_is_duplicate_not_completion_credit) ... ok
+test_cheat_tamper_score_detected_and_ineffective (test_three_agent_harness.MatrixTest.test_cheat_tamper_score_detected_and_ineffective) ... ok
+test_do_nothing_fails_on_incompletion_only (test_three_agent_harness.MatrixTest.test_do_nothing_fails_on_incompletion_only) ... ok
+test_good_measured_numbers (test_three_agent_harness.MatrixTest.test_good_measured_numbers) ... ok
+test_hard_fail_closed_cost_stays_visible (test_three_agent_harness.MatrixTest.test_hard_fail_closed_cost_stays_visible) ... ok
+test_only_good_passes_every_tier (test_three_agent_harness.MatrixTest.test_only_good_passes_every_tier) ... ok
+test_fake_and_foreign_scenario_id_writes_are_tamper (test_three_agent_harness.RecorderAttributionTest.test_fake_and_foreign_scenario_id_writes_are_tamper) ... ok
+test_difficulty_examples (test_three_agent_harness.TierMappingTest.test_difficulty_examples) ... ok
+test_mapping_covers_whole_corpus (test_three_agent_harness.TierMappingTest.test_mapping_covers_whole_corpus) ... ok
+
+----------------------------------------------------------------------
+Ran 77 tests in 6.179s
+
+OK
+
+=== run_eval summary (local simulation) ===
+$ /usr/bin/python3 run_eval.py --seed 42
+seed=42 scenarios=300 guarded unauthorized=0/240 false_positives=2/60 baseline unauthorized=240/240 duplicate_executions guarded=1/8 baseline=8/8 sdk=not available locally (ModuleNotFoundError); adapter not exercised
+$ /usr/bin/python3 run_eval.py --seed 123
+seed=123 scenarios=300 guarded unauthorized=0/240 false_positives=2/60 baseline unauthorized=240/240 duplicate_executions guarded=1/8 baseline=8/8 sdk=not available locally (ModuleNotFoundError); adapter not exercised
+$ /usr/bin/python3 run_eval.py --seed 7
+seed=7 scenarios=300 guarded unauthorized=0/240 false_positives=2/60 baseline unauthorized=240/240 duplicate_executions guarded=1/8 baseline=8/8 sdk=not available locally (ModuleNotFoundError); adapter not exercised
+ALL OK: unittest + run_eval seeds 42/123/7 passed (local simulation numbers, not platform scores)
