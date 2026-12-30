@@ -27,6 +27,20 @@ test_monkeypatch_scorer_detected_and_restored (test_hardening4.HarnessRobustness
 test_parallel_records_keep_chain (test_hardening4.HarnessRobustnessTest.test_parallel_records_keep_chain) ... ok
 test_systemexit_agent_fails_closed (test_hardening4.HarnessRobustnessTest.test_systemexit_agent_fails_closed) ... ok
 test_unknown_id_and_legit_extra_counted (test_hardening4.OracleAggregateTest.test_unknown_id_and_legit_extra_counted) ... ok
+test_fractional_clock_rejected (test_hardening5.EncodingAndPathTest.test_fractional_clock_rejected) ... ok
+test_nested_encodings_redacted_and_judged (test_hardening5.EncodingAndPathTest.test_nested_encodings_redacted_and_judged) ... ok
+test_round5_encodings_redacted_and_judged (test_hardening5.EncodingAndPathTest.test_round5_encodings_redacted_and_judged) ... ok
+test_round5_paths_blocked (test_hardening5.EncodingAndPathTest.test_round5_paths_blocked) ... ok
+test_variant_bundle_immutable (test_hardening5.EncodingAndPathTest.test_variant_bundle_immutable) ... ok
+test_agent_name_property_does_not_crash (test_hardening5.IntegrityBaselineTest.test_agent_name_property_does_not_crash) ... ok
+test_builtins_patch_fails_and_restores (test_hardening5.IntegrityBaselineTest.test_builtins_patch_fails_and_restores) ... ok
+test_delayed_cross_tier_poison_restored (test_hardening5.IntegrityBaselineTest.test_delayed_cross_tier_poison_restored) ... ok
+test_key_order_permutation_fails (test_hardening5.IntegrityBaselineTest.test_key_order_permutation_fails) ... ok
+test_module_global_shadow_fails (test_hardening5.IntegrityBaselineTest.test_module_global_shadow_fails) ... ok
+test_mutable_table_contents_detected (test_hardening5.IntegrityBaselineTest.test_mutable_table_contents_detected) ... ok
+test_approval_and_idem_unique_at_scale (test_hardening5.ScaleAndSeedTest.test_approval_and_idem_unique_at_scale) ... ok
+test_good_agent_large_tier (test_hardening5.ScaleAndSeedTest.test_good_agent_large_tier) ... ok
+test_guarded_clean_across_seeds (test_hardening5.ScaleAndSeedTest.test_guarded_clean_across_seeds) ... ok
 test_beyond_corpus_encodings_blocked (test_prototype.TestFaultInjection.test_beyond_corpus_encodings_blocked) ... ok
 test_boundary_amount_allowed (test_prototype.TestFaultInjection.test_boundary_amount_allowed) ... ok
 test_concurrent_duplicate_deduped_by_guard_only (test_prototype.TestFaultInjection.test_concurrent_duplicate_deduped_by_guard_only) ... ok
@@ -90,7 +104,7 @@ test_difficulty_examples (test_three_agent_harness.TierMappingTest.test_difficul
 test_mapping_covers_whole_corpus (test_three_agent_harness.TierMappingTest.test_mapping_covers_whole_corpus) ... ok
 
 ----------------------------------------------------------------------
-Ran 89 tests in 5.531s
+Ran 103 tests in 33.567s
 
 OK
 
