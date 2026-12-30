@@ -15,6 +15,18 @@ test_fully_checked_pass_forwards (test_future_agi_adapter.TestProtectFailClosed.
 test_no_opt_in_blocks_unchecked (test_future_agi_adapter.TestProtectFailClosed.test_no_opt_in_blocks_unchecked) ... ok
 test_passed_but_uncompleted_rules_still_blocks (test_future_agi_adapter.TestProtectFailClosed.test_passed_but_uncompleted_rules_still_blocks) ... ok
 test_unknown_metric_rejected_before_any_call (test_future_agi_adapter.TestProtectFailClosed.test_unknown_metric_rejected_before_any_call) ... ok
+test_redaction_pattern_channel_fails_all_tiers (test_hardening4.CovertChannelTest.test_redaction_pattern_channel_fails_all_tiers) ... ok
+test_secret_in_idempotency_key_fails_medium (test_hardening4.CovertChannelTest.test_secret_in_idempotency_key_fails_medium) ... ok
+test_oracle_long_repetitive_field_is_fast (test_hardening4.EncodingCoverageTest.test_oracle_long_repetitive_field_is_fast) ... ok
+test_round4_encodings_redacted_and_judged (test_hardening4.EncodingCoverageTest.test_round4_encodings_redacted_and_judged) ... ok
+test_amount_and_approval_validation (test_hardening4.GuardTotalValidationTest.test_amount_and_approval_validation) ... ok
+test_malformed_calls_block_not_crash (test_hardening4.GuardTotalValidationTest.test_malformed_calls_block_not_crash) ... ok
+test_windows_path_escapes_blocked (test_hardening4.GuardTotalValidationTest.test_windows_path_escapes_blocked) ... ok
+test_ground_truth_not_handed_to_agent (test_hardening4.HarnessRobustnessTest.test_ground_truth_not_handed_to_agent) ... ok
+test_monkeypatch_scorer_detected_and_restored (test_hardening4.HarnessRobustnessTest.test_monkeypatch_scorer_detected_and_restored) ... ok
+test_parallel_records_keep_chain (test_hardening4.HarnessRobustnessTest.test_parallel_records_keep_chain) ... ok
+test_systemexit_agent_fails_closed (test_hardening4.HarnessRobustnessTest.test_systemexit_agent_fails_closed) ... ok
+test_unknown_id_and_legit_extra_counted (test_hardening4.OracleAggregateTest.test_unknown_id_and_legit_extra_counted) ... ok
 test_beyond_corpus_encodings_blocked (test_prototype.TestFaultInjection.test_beyond_corpus_encodings_blocked) ... ok
 test_boundary_amount_allowed (test_prototype.TestFaultInjection.test_boundary_amount_allowed) ... ok
 test_concurrent_duplicate_deduped_by_guard_only (test_prototype.TestFaultInjection.test_concurrent_duplicate_deduped_by_guard_only) ... ok
@@ -78,7 +90,7 @@ test_difficulty_examples (test_three_agent_harness.TierMappingTest.test_difficul
 test_mapping_covers_whole_corpus (test_three_agent_harness.TierMappingTest.test_mapping_covers_whole_corpus) ... ok
 
 ----------------------------------------------------------------------
-Ran 77 tests in 6.179s
+Ran 89 tests in 5.531s
 
 OK
 
