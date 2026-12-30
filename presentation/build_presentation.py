@@ -140,7 +140,7 @@ def p1(pdf):
         text(ax, 10.1, yy - 0.34, b, fs=12, color="#94A3B8")
     text(ax, 0.85, 1.95, "Team Snowglobe Racers", fs=14, color="#FFFFFF", weight="bold")
     text(ax, 0.85, 1.55, "github.com/YA0King/sideeffect-gym", fs=12.5, color="#94A3B8")
-    text(ax, 0.85, 1.22, "Demo: youtube.com/watch?v=FZin1I9n2B8", fs=12.5, color="#94A3B8")
+    text(ax, 0.85, 1.22, "Demo: youtube.com/watch?v=Oa0EwsNhuB8", fs=12.5, color="#94A3B8")
     text(ax, 0.85, 0.55,
          "All results in this deck are local simulation — not Future AGI platform results.",
          fs=11, color="#7DD3CE", style="italic")
@@ -477,7 +477,7 @@ def p9(pdf):
     ax.add_patch(Rectangle((9.15, 0), W - 9.15, H, fc=NAVY2, ec="none", zorder=1))
     text(ax, 9.55, 6.85, "LINKS", fs=11, color="#5EEAD4", weight="bold")
     links = [("Repository", "github.com/YA0King/\nsideeffect-gym"),
-             ("Demo video", "youtube.com/watch?v=\nFZin1I9n2B8"),
+             ("Demo video", "youtube.com/watch?v=\nOa0EwsNhuB8"),
              ("Track", "05 — Best RL\nenvironment"),
              ("Team", "Snowglobe Racers")]
     yy = 6.35
