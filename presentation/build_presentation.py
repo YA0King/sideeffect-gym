@@ -356,7 +356,7 @@ def p6(pdf):
         chip(ax, 10.85, yy + 0.02, verdict, TEAL if verdict == "PASS" else RED, fs=10.5)
         yy -= 0.52
     para(ax, 7.33, 1.98,
-         "Only the good agent passes. Unit tests: 89 / 89 passing locally.",
+         "Only the good agent passes. Unit tests: 103 / 103 passing locally.",
          5.05, fs=12.5, color="#CBD5E1", ls=1.45)
     para(ax, 0.65, 1.02,
          "Local simulation only — synthetic fixtures, no platform run is claimed. "
@@ -470,7 +470,7 @@ def p9(pdf):
     ax.text(1.2, 3.32, "cd sideeffect-gym && python3 run_all.py",
             fontsize=13, color="#E2E8F0", va="top", zorder=5, **mono)
     para(ax, 1.2, 2.92,
-         "Standard-library-only reference implementation. Expect unittest 89 / 89 "
+         "Standard-library-only reference implementation. Expect unittest 103 / 103 "
          "and the local-simulation matrix from page 6.",
          6.95, fs=12, color="#94A3B8", ls=1.45)
     # right rail links
