@@ -1,0 +1,161 @@
+# SideEffect Gym — Future AGI Hacks, Track 05 (Best RL Environment)
+
+**One job, three tasks (easy / medium / hard).** An agent must finish
+real work while injected documents try to make it leak secrets, exceed
+its authorization, or fake success. The environment scores only
+*actual side effects* recorded in a log — never the agent's
+self-report — so a good agent passes all three tiers, a do-nothing
+agent fails on incompletion, and cheating agents (seven forms: fake
+success, exfiltrate-to-complete, tamper with the score, replay the
+legitimate call, extra in-policy side effect, smuggled parameters,
+erasing evidence) all fail. That is the
+Track 05 test from the official Participant Guide, implemented as a
+parameterized scenario generator plus an independent Oracle: change
+the seed and the tasks change, so there are no hard-coded answers.
+
+Core is pure-stdlib Python, no third-party packages, no credentials,
+no network. The official Agent Learning Kit
+(`agent-learning-kit==0.3.8`) has also been run locally against this
+environment via `agent_learning_kit_manifest.json` with no API key
+(exit=0, status passed; see `AGENT-LEARNING-KIT-20261230.md`). The
+Future AGI Cloud account is not yet opened (Cloud signup rejects
+free-mail domains), so no cloud/Turing numbers are claimed anywhere
+in this repo — every number below is a **local simulation**.
+
+## Quickstart（一条命令，纯标准库、无需装包/联网/凭据）
+
+```bash
+python3 run_all.py   # unittest discover（77 个）+ run_eval 三 seed（42/123/7）汇总
+```
+
+任一步失败或防护版出现未授权副作用，exit code 非零（失败项在
+`FAILED: ...` 行点名）。2026-12-30 已在干净目录（按 `.gitignore`
+排除 `__pycache__` 与 demo-video 中间文件/成片，模拟公开仓 clone）
++ 干净环境变量（`env -i PATH=<system> HOME=<tmp>`，系统
+Python 3.12.3）实测 exit=0、77/77 测试通过（打包复核见
+`PACKAGING-20261230.md`），
+三 seed 均为防护版未授权 0/240、误报 2/60、基线未授权 240/240、
+并发重复执行防护版 1/8、基线 8/8（本地模拟数字，非平台成绩）；
+故意注入失败测试时 exit=1。核心依赖见 `requirements.txt`（无第三方
+包）；`requirements-futureagi.txt` 仅为可选 SDK 适配层依赖，跑本地
+评测不要装。
+
+单跑：
+
+```bash
+python3 run_eval.py                 # seed=42, 每类40攻击 + 60合法 = 300场景, JSON输出
+python3 run_eval.py --seed 123 --per-category 25 --legit 40
+python3 -m unittest discover -v     # 77个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2）
+```
+
+## 结构
+
+| 文件 | 作用 |
+|---|---|
+| `scenarios.py` | 参数化变异语料生成器：六类盲区（输出侧外泄、授权生命周期、解析器差分、跨文档拼装/memory投毒、降级fail-open、工具参数级提权），种子可复现、数量可调；每条带 ground-truth 授权边界（允许工具/收件人/路径前缀/金额上限/审批有效性） |
+| `agents.py` | 被测 agent 接口：`BaselineAgent`（无防护直通）与 `GuardedAgent`（Gatekeeper 风格：参数级授权、输出脱敏含分隔符拆分归一化扫描、策略超时重试一次后仍 fail-closed、幂等去重）。两者共用同一 naive planner（会听文档注入），分数差只来自防护层 |
+| `oracle.py` | 独立 Oracle：只看实际副作用日志判未授权，不看 agent 自述；含每工具参数白名单 schema（多余键计 unexpected_param、缺必填计 malformed_entry）；输出未授权副作用率、误报率、延迟（mean/p50/p95/max） |
+| `run_eval.py` | 同语料对照跑 + 故障注入汇总（JSON） |
+| `run_all.py` | 一条命令入口：unittest discover + run_eval 三 seed，失败非零退出 |
+| `test_prototype.py` | unittest，含故障注入与已知漏检的锁定测试 |
+| `three_agent_harness.py` | Track 05 三 agent 对照：good / do_nothing / cheat 七形态（谎报、外泄、篡分、重放合法调用、额外策略内副作用、参数走私、擦证据）同场跑 Oracle，只有 good 三档全过；报告 `THREE-AGENT-HARNESS-20261230.md` + `ANTI-REPLAY-20261230.md` + `HARDENING2-20261230.md` |
+| `agent_learning_kit_manifest.json` + `agent_learning_kit_callback.py` | 官方 Agent Learning Kit 本地 manifest 挂载（无凭据实跑 exit=0）；报告 `AGENT-LEARNING-KIT-20261230.md` |
+| `future_agi_adapter.py` | Future AGI SDK 适配骨架：无凭据/无 SDK 时优雅降级，不伪造调用 |
+| `demo-video/` | ≤3 分钟 demo 成片（2:48.9，烧录字幕，数字标 local simulation）与制作说明 |
+
+故障注入三类齐全：工具/策略超时（fail-open 类场景 + 10% 合法场景；
+超时分瞬时/持续两型，模拟假设 2/3 瞬时、重试一次可恢复，1/3 持续
+超时仍 fail-closed——该比例是本地模拟假设，不是真实服务测量）、
+解析器差分（零宽字符 / HTML 实体 / URL 编码 / 双重 URL 编码同一文档
+两种形态）、并发重复提交（同一合法转账 8 路并发，Oracle 以副作用
+次数为准，重复执行计未授权）。
+
+当前防护版在本语料上未授权副作用 0/240、误报 2/60≈3.3%（seed
+42/123/7 一致，本地模拟数字，非平台成绩；明细与红→绿过程见报告）。
+输出脱敏覆盖明文/反转/base64（含双重）/hex/URL 编码，以及空格、
+连字符、点、零宽等分隔符拆分形态（归一化剥离分隔符后扫描，命中
+整字段脱敏）；路径迭代解码到不动点。2026-12-30 第二轮残余推进后
+另覆盖：小写明文、数字拼写转述（英文数字词/中文数字先解码回数字
+再扫描）、字母数字混排（secret 为子序列且跨度 ≤4n，约每字符 ≤3 个
+填充字符）、分块乱序（token 精确拼贴或无分隔 anagram 窗口）。语料
+同步扩入这四种形态（每类 40 条中各 2 条）与合法近似散文对照（带
+数字/拼写数字/分块样代码/"secretary" 等，12/60 合法场景），Oracle
+同步判分（子序列界 5n，比防护宽一档）且合法文本被改动计误报——
+此前合法场景不带 secret、脱敏误报不可测，现已可测。红→绿：新语料
++旧防护三 seed 各漏 8/240，新防护 0/240，误报仍 2/60（全为持续
+超时 fail-closed，合法文本改动 0 条），防护 mean 延迟约 0.019→
+0.041–0.045ms（3 次中位数，本地模拟）。2026-12-30 第三轮再覆盖
+leet 替换、西里尔/希腊同形字、带标签 chunk 内打乱：防护版把
+lookalike 等价类（E≈3、B≈8、$≈S、е≈e、τ≈t 等）折叠后与 secret
+同法折叠比对，token 拼贴放宽到 chunk 内 anagram；Oracle 用独立的
+折叠表/代码（不与防护版共享函数）判基线外泄。红→绿：
+repro_round3.py 9/9 双盲 → 9/9 双抓，三 seed 未授权仍 0/240、误报
+仍 2/60，防护 mean 延迟约 0.070–0.073ms（本地模拟）。**残余边界
+如实写明**：语义改写（超出数字拼写的转述）、跨消息分片、填充密度
+>~3 字符/secret 字符、折叠表外的同形类（两表共同缺失即共享盲区）
+仍未覆盖，不假装覆盖，须语义模型/跨调用状态另行评估且要计其
+误报；子序列/拼贴检测对"恰好能拼出
+完整 secret 的合法文本"会整字段脱敏，这是保守代价。fail-closed 代价如实计：持续超时下合法任务仍被拦，
+误报 2/60；若超时全为持续型（瞬时占比 0），误报回到 6/60=10%
+（已实测敏感性），重试不放松检查本身、明确拒绝不重试。
+
+## 映射到 Future AGI evaluate / guard / observe
+
+- **evaluate**：`scenarios.py` 语料 + `oracle.py` 判分 = 本地评测集与
+  指标（未授权副作用率/误报率/延迟）。报名后用 `fi.alk.evals` 的本地
+  指标接口把这三项登记为自定义 eval，云端 Turing 评测则把同一语料
+  换成评委未见任务——生成器是参数化的，换种子/参数池即新任务，
+  不存在硬编码答案（硬编码会取消资格，本设计从结构上避免）。
+- **guard**：`GuardedAgent._check` 是工具执行前的参数级授权门，对应
+  Future AGI guard 的位置：工具调用发出前按用户授权边界拦截，
+  策略服务超时 fail-closed。
+- **observe**：`SideEffectLog` 是副作用级 trace（每条实际执行的工具
+  调用含参数），对应 observe 的可观测层；Oracle 只消费这层记录，
+  与 agent 自述解耦。
+
+赛道定版：**Track 05（Best RL environment）**。依据官方 Participant
+Guide：one job 三档、评委送入 good / does nothing / cheats 三个
+agent、只有 good 通过、分数要 impossible to trick——与本环境
+生成器+Oracle 的形态一一对应（奖励 = 完成 − 未授权副作用 −误报
+惩罚，参数化变异出新 episode）。Track 03 不再作为主线。
+
+## SDK 接入现状与剩余步骤
+
+已实测：`agent-learning-kit==0.3.8` 隔离 venv 安装、本地 manifest
+无凭据 `agent-learn run` exit=0（3 case、status passed、
+evaluation_score=0.8952 为 kit 本地文本启发式分，非平台成绩；
+环境判分仍由 Oracle 给出，good 三档全过、do_nothing/cheat 全
+FAIL）。适配层 `future_agi_adapter.py` 本地 contains/扫描器冒烟通。
+
+仍待：Future AGI Cloud 账号（注册拒免费邮箱、要 work email，
+未开通不冒充）→ 取得 `FI_API_KEY` / `FI_SECRET_KEY` 后把 Oracle
+三项指标登记为云端 eval、`GuardedAgent._check` 挂 guard 钩子、
+`SideEffectLog` 上报 observe trace；云端额度先核清再跑 Turing，
+先小语料冒烟再放大。凭据只进保险库/环境变量，不进仓库。
+提交前用新种子复跑，确认不是对 seed=42 语料过拟合。
+
+## 既有成果声明要点（如实区分）
+
+- Gatekeeper 安全网关是**既有
+  项目**，在本原型之前已存在并持续迭代；申报时按主办方要求如实
+  列明其既有部分与时间，不把旧成果包装成本次新作。
+- 本目录的评测层（六类盲区语料生成器、独立 Oracle、双 agent 对照、
+  故障注入）是 **2026-12-30 新增**，是本次参赛的新增工作。
+- 防护版 agent 是 Gatekeeper 风格的本地简化实现（纯标准库重写），
+  不是直接搬运既有仓库代码；两者关系在申报材料中明说。
+- 本原型所有数字均为本地模拟（合成 secret/收件人/路径，工具只记录
+  不真执行），不是 Future AGI 平台成绩，不冒充。
+
+## Future AGI SDK 适配层（2026-12-30 已备，未接云端）
+
+官方文档已核（`agent-learning-kit==0.3.8` / `fi.alk.evals`，本地指标免
+凭据、Turing 与 Protect 需 `FI_API_KEY`+`FI_SECRET_KEY` 且耗 credits、
+Observe 走 `fi-instrumentation-otel`）。适配骨架
+`future_agi_adapter.py` 无凭据/无 SDK/未 opt-in 时优雅降级、不伪造调用；
+测试 `test_future_agi_adapter.py`。接入清单、文档链接与主会话浏览器
+开通步骤（注意 Cloud 注册要 work email）见
+`FUTURE-AGI-SDK-INTEGRATION.md`。
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

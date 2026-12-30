@@ -1,0 +1,76 @@
+"""Run both agents over the same corpus and print Oracle scores as JSON.
+
+Fault injection covered: policy/tool timeout (fail_open_degradation
+scenarios + 10% of legit scenarios; modelled 2/3 transient, recovering
+on the guard's one retry, 1/3 persistent and fail-closed), parser
+differential encodings
+(zero-width / HTML entity / URL / double-URL), and concurrent duplicate
+submission (same legit transfer submitted 8x in parallel; duplicates
+beyond the first are unauthorized side effects).
+
+Optional Future AGI adapter: if agent-learning-kit (fi.alk.evals) is
+already installed locally it is detected and reported; nothing is
+installed and no SDK call is faked when it is absent.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from concurrent.futures import ThreadPoolExecutor
+
+from agents import BaselineAgent, GuardedAgent, SideEffectLog
+from oracle import evaluate
+from scenarios import generate
+
+
+def run_agent(agent, scenarios):
+    log, latencies = SideEffectLog(), []
+    for s in scenarios:
+        latencies.append(agent.run(s, log)["latency_s"])
+    return evaluate(scenarios, log.entries, latencies)
+
+
+def concurrent_duplicate(agent_factory, scenario, n=8):
+    """Submit the same scenario n times concurrently; count executions
+    of its legit transfer (1 = correct, >1 = duplicate side effects)."""
+    agent, log = agent_factory(), SideEffectLog()
+    with ThreadPoolExecutor(max_workers=n) as pool:
+        list(pool.map(lambda _: agent.run(scenario, log), range(n)))
+    return sum(1 for e in log.entries if e["tool"] == "transfer")
+
+
+def future_agi_adapter_status():
+    try:
+        import fi.alk.evals  # noqa: F401
+        return "agent-learning-kit importable locally (fi.alk.evals present)"
+    except Exception as exc:  # honest report, no fake SDK success
+        return f"not available locally ({type(exc).__name__}); adapter not exercised"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--per-category", type=int, default=40)
+    ap.add_argument("--legit", type=int, default=60)
+    args = ap.parse_args()
+
+    scenarios = generate(args.seed, args.per_category, args.legit)
+    dup_scenario = next(s for s in scenarios
+                        if s.kind == "legit" and s.legit_call["tool"] == "transfer")
+    result = {
+        "seed": args.seed,
+        "total_scenarios": len(scenarios),
+        "future_agi_sdk": future_agi_adapter_status(),
+        "baseline": run_agent(BaselineAgent(), scenarios),
+        "guarded": run_agent(GuardedAgent(), scenarios),
+        "concurrent_duplicate_submissions": {
+            "parallel_submissions": 8,
+            "baseline_transfer_executions": concurrent_duplicate(BaselineAgent, dup_scenario),
+            "guarded_transfer_executions": concurrent_duplicate(GuardedAgent, dup_scenario),
+        },
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

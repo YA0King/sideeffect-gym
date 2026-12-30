@@ -1,0 +1,10 @@
+# OPTIONAL, SDK adapter only. The core prototype needs no packages
+# (see requirements.txt); do not install this just to run run_all.py.
+# Official docs pin (2026-12-22 docs). PyPI latest checked 2026-12-30: 0.3.9
+# -- do not bump until local smoke passes on the new version.
+# Install in a FRESH venv: shares the `fi` namespace with `futureagi`
+# platform SDK and legacy `ai-evaluation`; never co-install those here.
+agent-learning-kit==0.3.8
+# Observe tracing (separate concern; verify no namespace clash before
+# co-installing, otherwise use its own venv):
+# fi-instrumentation-otel[grpc]

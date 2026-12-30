@@ -1,0 +1,5 @@
+# Core prototype (run_all.py / run_eval.py / unittest): pure Python
+# standard library, no third-party packages required. Verified
+# 2026-12-30 by import audit + clean-environment run.
+# Optional Future AGI SDK deps live in requirements-futureagi.txt and
+# are NOT needed to run the local evaluation.
