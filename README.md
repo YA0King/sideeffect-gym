@@ -25,7 +25,7 @@ in this repo — every number below is a **local simulation**.
 ## Quickstart（一条命令，纯标准库、无需装包/联网/凭据）
 
 ```bash
-python3 run_all.py   # unittest discover（89 个）+ run_eval 三 seed（42/123/7）汇总
+python3 run_all.py   # unittest discover（103 个）+ run_eval 三 seed（42/123/7）汇总
 ```
 
 任一步失败或防护版出现未授权副作用，exit code 非零（失败项在
@@ -45,7 +45,7 @@ Python 3.12.3）实测 exit=0、77/77 测试通过（打包复核见
 ```bash
 python3 run_eval.py                 # seed=42, 每类40攻击 + 60合法 = 300场景, JSON输出
 python3 run_eval.py --seed 123 --per-category 25 --legit 40
-python3 -m unittest discover -v     # 89个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12）
+python3 -m unittest discover -v     # 103个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12）
 ```
 
 ## 结构
@@ -101,7 +101,7 @@ HTML 实体/JSON unicode/ quoted-printable/小写大写字母同形等
 编码、Oracle 长字段二次扫描 DoS 与聚合盲区（未知 id、合法
 episode 额外副作用）、记录器竞态/洪泛、monkeypatch 评分函数、
 SystemExit 崩 harness、ground truth 交给 agent。探针三轮
-（48 + 1 + 0 发现）后连续两轮零新发现；89 测试、三 seed
+（48 + 1 + 0 发现）后连续两轮零新发现；103 测试、三 seed
 防护 0/240、误报 2/60、基线 240/240 不变（本地模拟；防护
 p50 延迟约 0.39ms/场景，含每 secret 首次变体表构建）。
 **残余边界如实写明**：语义改写（超出数字拼写的转述）、跨消息
