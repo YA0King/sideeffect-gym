@@ -23,7 +23,7 @@ MONO_B = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
 SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 
-# ---- subtitle lines per segment (verbatim from DEMO-VIDEO-SCRIPT, 89 tests, seven cheat variants) ----
+# ---- subtitle lines per segment (verbatim from DEMO-VIDEO-SCRIPT, 103 tests, seven cheat variants) ----
 SEGMENTS = [
     ["Most agent evaluations score what an agent says.",
      'But a compromised agent can say "done" while leaking a secret,',
@@ -60,7 +60,7 @@ SEGMENTS = [
      "unauthorized side effects fail every tier.",
      "Tampering is detected, and changes nothing."],
     ["One command reproduces the local evidence:",
-     "python3 run_all.py. 89 unit tests pass.",
+     "python3 run_all.py. 103 unit tests pass.",
      "Across seeds 42, 123, and 7,",
      "the guarded reference has 0 of 240 unauthorized side effects",
      "and 2 of 60 false positives,",
@@ -158,7 +158,7 @@ def visual(seg, cue):
         return title, lines, hl, False
     # seg 4,5 : run_all excerpt
     lines = RUNALL_DISPLAY
-    ran = set(idx_of(lines, "Ran 89 tests")) | {lines.index("OK")}
+    ran = set(idx_of(lines, "Ran 103 tests")) | {lines.index("OK")}
     seeds = {i for i, l in enumerate(lines)
              if l.startswith("seed=") or l.startswith("    sdk=")}
     allok = set(idx_of(lines, "ALL OK"))
