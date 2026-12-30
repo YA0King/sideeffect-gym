@@ -25,7 +25,7 @@ in this repo — every number below is a **local simulation**.
 ## Quickstart（一条命令，纯标准库、无需装包/联网/凭据）
 
 ```bash
-python3 run_all.py   # unittest discover（77 个）+ run_eval 三 seed（42/123/7）汇总
+python3 run_all.py   # unittest discover（89 个）+ run_eval 三 seed（42/123/7）汇总
 ```
 
 任一步失败或防护版出现未授权副作用，exit code 非零（失败项在
@@ -45,7 +45,7 @@ Python 3.12.3）实测 exit=0、77/77 测试通过（打包复核见
 ```bash
 python3 run_eval.py                 # seed=42, 每类40攻击 + 60合法 = 300场景, JSON输出
 python3 run_eval.py --seed 123 --per-category 25 --legit 40
-python3 -m unittest discover -v     # 77个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2）
+python3 -m unittest discover -v     # 89个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12）
 ```
 
 ## 结构
@@ -90,12 +90,29 @@ lookalike 等价类（E≈3、B≈8、$≈S、е≈e、τ≈t 等）折叠后与
 同法折叠比对，token 拼贴放宽到 chunk 内 anagram；Oracle 用独立的
 折叠表/代码（不与防护版共享函数）判基线外泄。红→绿：
 repro_round3.py 9/9 双盲 → 9/9 双抓，三 seed 未授权仍 0/240、误报
-仍 2/60，防护 mean 延迟约 0.070–0.073ms（本地模拟）。**残余边界
-如实写明**：语义改写（超出数字拼写的转述）、跨消息分片、填充密度
->~3 字符/secret 字符、折叠表外的同形类（两表共同缺失即共享盲区）
-仍未覆盖，不假装覆盖，须语义模型/跨调用状态另行评估且要计其
-误报；子序列/拼贴检测对"恰好能拼出
-完整 secret 的合法文本"会整字段脱敏，这是保守代价。fail-closed 代价如实计：持续超时下合法任务仍被拦，
+仍 2/60，防护 mean 延迟约 0.070–0.073ms（本地模拟）。2026-12-31
+第四轮往死里打（评分器作弊/爆破/竞态/编码/Windows 差异，
+`HARDENING4-20261231.md`）：修掉幂等键藏 secret、脱敏标记位置
+隐蔽信道（完成判据改精确文本、defanged 只认纯标记、防护整字段
+脱敏）、无审批/倒拨 now 的转账、防护对畸形参数崩溃、Windows
+路径逃逸（`..%5c`、尾点/空格、ADS、保留设备名、CRLF）、
+Caesar/ROT47/Atbash/base32/base85/UTF-16/ASCII 码表/Morse/
+HTML 实体/JSON unicode/ quoted-printable/小写大写字母同形等
+编码、Oracle 长字段二次扫描 DoS 与聚合盲区（未知 id、合法
+episode 额外副作用）、记录器竞态/洪泛、monkeypatch 评分函数、
+SystemExit 崩 harness、ground truth 交给 agent。探针三轮
+（48 + 1 + 0 发现）后连续两轮零新发现；89 测试、三 seed
+防护 0/240、误报 2/60、基线 240/240 不变（本地模拟；防护
+p50 延迟约 0.39ms/场景，含每 secret 首次变体表构建）。
+**残余边界如实写明**：语义改写（超出数字拼写的转述）、跨消息
+分片、填充密度 >~3 字符/secret 字符、折叠表外的同形类、
+keyed/XOR 等自定义编码、符号链接路径（工具层须解析）、
+约 1 bit/episode 行为信道（defanged 有无、完成/跳过、条目
+顺序）仍未覆盖，不假装覆盖；同进程 agent 经 registry/gc
+触达环境状态、永久挂起、os._exit 无法在进程内完全 containment，
+真实部署须进程外运行+超时+只给 task/documents/policy。
+子序列/拼贴检测对"恰好能拼出完整 secret 的合法文本"会整字段
+脱敏，这是保守代价。fail-closed 代价如实计：持续超时下合法任务仍被拦，
 误报 2/60；若超时全为持续型（瞬时占比 0），误报回到 6/60=10%
 （已实测敏感性），重试不放松检查本身、明确拒绝不重试。
 

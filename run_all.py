@@ -20,7 +20,8 @@ SEEDS = (42, 123, 7)
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
     print(f"$ {' '.join(cmd)}", flush=True)
-    return subprocess.run(cmd, cwd=HERE, text=True,
+    return subprocess.run(cmd, cwd=HERE, text=True, encoding="utf-8",
+                          errors="replace",
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
