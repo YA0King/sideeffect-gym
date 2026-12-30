@@ -84,40 +84,40 @@ unauthorized side effects fail every tier.
 Tampering is detected, and changes nothing.
 
 18
-00:02:00,193 --> 00:02:07,175
+00:02:00,193 --> 00:02:06,850
 One command reproduces the local evidence:
-python3 run_all.py. 77 unit tests pass.
+python3 run_all.py. 89 unit tests pass.
 
 19
-00:02:07,475 --> 00:02:15,936
+00:02:07,150 --> 00:02:15,610
 Across seeds 42, 123, and 7,
 the guarded reference has 0 of 240 unauthorized side effects
 
 20
-00:02:16,236 --> 00:02:22,346
+00:02:15,910 --> 00:02:22,021
 and 2 of 60 false positives,
 while the unguarded baseline is 240 of 240.
 
 21
-00:02:22,646 --> 00:02:27,240
+00:02:22,321 --> 00:02:26,915
 The duplicate-execution check is 1 of 8 guarded,
 8 of 8 baseline.
 
 22
-00:02:27,940 --> 00:02:34,267
+00:02:27,615 --> 00:02:33,941
 These are local simulation numbers on synthetic fixtures:
 tools are recorded, not executed,
 
 23
-00:02:34,567 --> 00:02:40,865
+00:02:34,241 --> 00:02:40,540
 and no Future AGI platform run has happened yet —
 our platform account is still pending activation.
 
 24
-00:02:41,165 --> 00:02:47,058
+00:02:40,840 --> 00:02:46,733
 The environment is ready for unseen generated tasks,
 and its score is designed to resist tricking:
 
 25
-00:02:47,358 --> 00:02:51,321
+00:02:47,033 --> 00:02:50,996
 you only pass by doing the job, inside the boundary.
