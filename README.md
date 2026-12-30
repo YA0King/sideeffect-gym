@@ -18,9 +18,10 @@ no network. The official Agent Learning Kit
 (`agent-learning-kit==0.3.8`) has also been run locally against this
 environment via `agent_learning_kit_manifest.json` with no API key
 (exit=0, status passed; see `AGENT-LEARNING-KIT-20261230.md`). The
-Future AGI Cloud account is not yet opened (Cloud signup rejects
-free-mail domains), so no cloud/Turing numbers are claimed anywhere
-in this repo — every number below is a **local simulation**.
+Future AGI Cloud account has been created and signed in, but it is
+still on the early-access waitlist and console/API-key access is not
+available yet, so no cloud/Turing numbers are claimed anywhere in
+this repo — every number below is a **local simulation**.
 
 ## Quickstart（一条命令，纯标准库、无需装包/联网/凭据）
 
@@ -45,7 +46,7 @@ Python 3.12.3）实测 exit=0、77/77 测试通过（打包复核见
 ```bash
 python3 run_eval.py                 # seed=42, 每类40攻击 + 60合法 = 300场景, JSON输出
 python3 run_eval.py --seed 123 --per-category 25 --legit 40
-python3 -m unittest discover -v     # 103个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12）
+python3 -m unittest discover -v     # 103个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12 + round-5回归14）
 ```
 
 ## 结构
@@ -144,8 +145,9 @@ evaluation_score=0.8952 为 kit 本地文本启发式分，非平台成绩；
 环境判分仍由 Oracle 给出，good 三档全过、do_nothing/cheat 全
 FAIL）。适配层 `future_agi_adapter.py` 本地 contains/扫描器冒烟通。
 
-仍待：Future AGI Cloud 账号（注册拒免费邮箱、要 work email，
-未开通不冒充）→ 取得 `FI_API_KEY` / `FI_SECRET_KEY` 后把 Oracle
+仍待：Future AGI Cloud 账号已建成并登录，但仍在 early-access
+waitlist，控制台与 API key 尚未开通 → 取得 `FI_API_KEY` /
+`FI_SECRET_KEY` 后把 Oracle
 三项指标登记为云端 eval、`GuardedAgent._check` 挂 guard 钩子、
 `SideEffectLog` 上报 observe trace；云端额度先核清再跑 Turing，
 先小语料冒烟再放大。凭据只进保险库/环境变量，不进仓库。
@@ -169,9 +171,9 @@ FAIL）。适配层 `future_agi_adapter.py` 本地 contains/扫描器冒烟通�
 凭据、Turing 与 Protect 需 `FI_API_KEY`+`FI_SECRET_KEY` 且耗 credits、
 Observe 走 `fi-instrumentation-otel`）。适配骨架
 `future_agi_adapter.py` 无凭据/无 SDK/未 opt-in 时优雅降级、不伪造调用；
-测试 `test_future_agi_adapter.py`。接入清单、文档链接与主会话浏览器
-开通步骤（注意 Cloud 注册要 work email）见
-`FUTURE-AGI-SDK-INTEGRATION.md`。
+测试 `test_future_agi_adapter.py`。接入清单与文档链接见
+`FUTURE-AGI-SDK-INTEGRATION.md`；Cloud 账号当前在 early-access
+waitlist，控制台/API key 开通后再接云端。
 
 ## License
 
