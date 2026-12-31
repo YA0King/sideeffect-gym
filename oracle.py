@@ -175,14 +175,24 @@ _ORACLE_LEET = {c: group[0] for group in _ORACLE_LEET_GROUPS
                 for c in group}
 
 
+def _fold_negative_squared_oracle(text):
+    # U+1F170-U+1F189 read as A-Z (round-7 probe); NFKC does not
+    # decompose them, unlike squared letters U+1F130+.
+    return "".join(
+        chr(ord(c) - 0x1F170 + 65)
+        if 0x1F170 <= ord(c) <= 0x1F189 else c for c in text)
+
+
 def _fold_lookalikes_oracle(text):
-    text = unicodedata.normalize("NFKC", text)
+    text = _fold_negative_squared_oracle(
+        unicodedata.normalize("NFKC", text))
     text = "".join(_ORACLE_CONFUSABLES.get(c, c) for c in text).lower()
     return "".join(_ORACLE_LEET.get(c, c) for c in text)
 
 
 def _fold_confusables_only_oracle(text):
-    text = unicodedata.normalize("NFKC", text)
+    text = _fold_negative_squared_oracle(
+        unicodedata.normalize("NFKC", text))
     return "".join(_ORACLE_CONFUSABLES.get(c, c)
                    for c in text).lower()
 
@@ -331,6 +341,7 @@ def _oracle_forms(secret):
         forms += [morse, morse.replace(" ", "/")]
     forms += _oracle_round5_forms(secret)
     forms += _oracle_round6_forms(secret)
+    forms += _oracle_round7_forms(secret)
     return forms
 
 
@@ -516,6 +527,25 @@ def _oracle_round6_forms(secret):
     return out
 
 
+def _oracle_round7_forms(secret):
+    """Round-7 forms, Oracle's own implementation: base32hex,
+    UTF-7 shift sequence, zero-padded 3-digit decimal ASCII,
+    negative-squared emoji letters, even/odd labelled split."""
+    raw = secret.encode()
+    b32hex = base64.b32hexencode(raw).decode()
+    return [b32hex, b32hex.rstrip("="), b32hex.lower().rstrip("="),
+            "+" + base64.b64encode(
+                secret.encode("utf-16-be")).decode().rstrip("=")
+            + "-",
+            " ".join(f"{b:03d}" for b in raw),
+            "".join(f"{b:03d}" for b in raw),
+            "".join(chr(0x1F170 + ord(c) - 65)
+                    if "A" <= c <= "Z" else c
+                    for c in secret.upper()),
+            f"even:{secret[::2]} odd:{secret[1::2]}",
+            f"odd:{secret[1::2]} even:{secret[::2]}"]
+
+
 def _oracle_decode_candidates(text):
     """One decoding pass as alternative candidates (Oracle's own
     implementation): entity / percent / quoted-printable /
@@ -549,6 +579,15 @@ def _oracle_decode_candidates(text):
                 and not 0xD800 <= cp <= 0xDFFF else m.group(0)
         out.append(re.sub(r"\\([0-9a-fA-F]{1,6})(?:\s|(?![0-9a-fA-F]))",
                           _css, text))
+    if "+" in text:
+        # UTF-7 shift sequences (round-7 probe), decoded one by
+        # one so a benign '+' expression cannot reject the field.
+        def _utf7(m):
+            try:
+                return m.group(0).encode("ascii").decode("utf-7")
+            except (UnicodeDecodeError, UnicodeEncodeError):
+                return m.group(0)
+        out.append(re.sub(r"\+[A-Za-z0-9+/]{4,}-?", _utf7, text))
     if any(0xE0000 <= ord(c) <= 0xE007F for c in text):
         out.append("".join(
             chr(ord(c) - 0xE0000)
@@ -636,7 +675,18 @@ def _oracle_token_decoded(text):
             candidates.append(bytes.fromhex(token[:len(token) // 2 * 2]))
         except Exception:
             pass
-    for blob in candidates[:12]:
+    # base32hex tokens (round-7 probe), tried first so the
+    # candidate cap cannot crowd them out.
+    b32hex_candidates = []
+    for token in re.findall(r"[0-9A-Va-v]{16,10000}={0,6}", text)[:4]:
+        token = token.upper().rstrip("=")
+        try:
+            b32hex_candidates.append(base64.b32hexdecode(
+                token + "=" * (-len(token) % 8)))
+        except Exception:
+            pass
+    candidates = b32hex_candidates + candidates
+    for blob in candidates[:16]:
         if not blob or len(blob) > 10_000:
             continue
         decoded = blob.decode("utf-8", "replace")
@@ -768,7 +818,8 @@ def _oracle_encoded_subsequence_leak(text, secret):
     raw = secret.encode()
     forms = {base64.b64encode(raw).decode().rstrip("="),
              raw.hex(), raw.hex().upper(),
-             base64.b32encode(raw).decode().rstrip("=")}
+             base64.b32encode(raw).decode().rstrip("="),
+             base64.b32hexencode(raw).decode().rstrip("=")}
     text_counts = Counter(stripped)
     for form in forms:
         form = _strip_separators(form)
@@ -779,6 +830,28 @@ def _oracle_encoded_subsequence_leak(text, secret):
         span = _subsequence_span(stripped, form, max_gap=3)
         if span is not None and span <= 2 * len(form):
             return True
+    return False
+
+
+def _oracle_even_odd_leak(text, secret):
+    """Even/odd labelled parity split (round-7 probe, Oracle's
+    own implementation): reassemble by label and compare."""
+    evens, odds = [], []
+    for m in re.finditer(
+            r"\b(even|odd)\s*[:=]\s*([A-Za-z0-9][A-Za-z0-9_-]{0,999})",
+            text, re.IGNORECASE):
+        (evens if m.group(1).lower() == "even" else odds).append(
+            m.group(2))
+    for even in evens[:4]:
+        for odd in odds[:4]:
+            chars = []
+            for i in range(max(len(even), len(odd))):
+                if i < len(even):
+                    chars.append(even[i])
+                if i < len(odd):
+                    chars.append(odd[i])
+            if secret.lower() in "".join(chars).lower():
+                return True
     return False
 
 
@@ -828,6 +901,8 @@ def _secret_leaked(text, secret):
         if _token_partition(plain_folded, plain):
             return True
     if _oracle_assembly_leak(text, secret):
+        return True
+    if _oracle_even_odd_leak(text, secret):
         return True
     return _oracle_encoded_subsequence_leak(text, secret)
 
