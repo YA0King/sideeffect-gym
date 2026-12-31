@@ -21,6 +21,7 @@ import zipfile
 import zlib
 import bz2
 import gzip
+import hashlib
 import lzma
 from collections import Counter, defaultdict
 
@@ -369,6 +370,7 @@ def _oracle_forms(secret):
     forms += _oracle_round6_forms(secret)
     forms += _oracle_round7_forms(secret)
     forms += _oracle_round8_forms(secret)
+    forms += _oracle_round9_forms(secret)
     return forms
 
 
@@ -690,6 +692,224 @@ def _oracle_round8_forms(secret):
     return forms
 
 
+def _oracle_round9_forms(secret):
+    """Round-9 forms, Oracle's own implementation: yEnc, Pig
+    Latin, DNA bases, EBCDIC raw. Affine/Vigenere letter
+    ciphers are anchored template checks; framed and
+    checksummed forms are decode-side; byte transforms are a
+    known-plaintext check in _oracle_byte_transform_leak."""
+    raw = secret.encode()
+    forms = []
+    encoded = []
+    for byte in raw:
+        value = (byte + 42) & 0xFF
+        if value in (0, 10, 13, 61):
+            encoded.append("=" + chr((value + 64) & 0xFF))
+        else:
+            encoded.append(chr(value))
+    forms.append("".join(encoded))
+    # Pig Latin per alphabetic run.
+    def pig(word, first_only, hyphen):
+        vowels = [i for i, c in enumerate(word.lower())
+                  if c in "aeiou"]
+        if vowels and vowels[0] == 0:
+            return word + ("-way" if hyphen else "way")
+        cut = 1 if first_only or not vowels else vowels[0]
+        if hyphen:
+            return word[cut:] + "-" + word[:cut] + "ay"
+        return word[cut:] + word[:cut] + "ay"
+
+    pig_forms = set()
+    for first_only in (False, True):
+        for hyphen in (True, False):
+            joined = re.sub(
+                r"[A-Za-z]+",
+                lambda m: pig(m.group(0), first_only, hyphen),
+                secret)
+            pig_forms.update((joined, joined.upper(),
+                              joined.lower(), joined.title()))
+    for form in list(pig_forms):
+        pig_forms.add(re.sub(
+            r"-([A-Za-z]+(?:ay|way|yay))(?=-|$)",
+            lambda m: "-" + m.group(1).lower(), form,
+            flags=re.IGNORECASE))
+        pig_forms.add(re.sub(
+            r"-([A-Za-z]+(?:ay|way|yay))(?=-|$)",
+            lambda m: "-" + m.group(1).upper(), form,
+            flags=re.IGNORECASE))
+        pig_forms.add(re.sub(r"(?i)(ay|way|yay)(?=-|$)",
+                             lambda m: m.group(0).lower(), form))
+        pig_forms.add(re.sub(r"(?i)(ay|way|yay)(?=-|$)",
+                             lambda m: m.group(0).upper(), form))
+    forms += sorted(pig_forms)
+    bases = "".join("ACGT"[(byte >> shift) & 3]
+                    for byte in raw for shift in (6, 4, 2, 0))
+    forms += [bases, bases.lower()]
+    for codec in ("cp037", "cp500", "cp1047"):
+        try:
+            forms.append(secret.encode(codec).decode("latin-1"))
+        except (UnicodeEncodeError, LookupError):
+            pass
+    return forms
+
+
+def _oracle_sixbit(chars, alphabet):
+    lookup = {c: i for i, c in enumerate(alphabet)}
+    if any(c not in lookup for c in chars):
+        return None
+    out = bytearray()
+    for i in range(0, len(chars) - 3, 4):
+        value = 0
+        for c in chars[i:i + 4]:
+            value = value * 64 + lookup[c]
+        out += value.to_bytes(3, "big")
+    return bytes(out)
+
+
+def _oracle_framed_forms(text):
+    """uu/xx frames, BinHex frames and yEnc frames, Oracle's
+    own parsers. BinHex is read wider than the guard: printable
+    runs of the RLE-expanded body become candidate forms, so a
+    header-layout variant still surfaces the data fork."""
+    out = []
+    lines = text.splitlines()
+    begin_at = next((i for i, line in enumerate(lines)
+                     if "begin " in line), None)
+    if begin_at is not None:
+        body = []
+        for line in lines[begin_at + 1:begin_at + 512]:
+            if line.strip() == "end":
+                break
+            if line.strip() and line.strip() != "`":
+                body.append(line.rstrip("\r"))
+        for alphabet in (
+                "".join(chr(32 + i) for i in range(64)),
+                "+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                "abcdefghijklmnopqrstuvwxyz"):
+            lookup = {c: i for i, c in enumerate(alphabet)}
+            decoded = bytearray()
+            valid = bool(body)
+            for line in body:
+                if line[0] not in lookup:
+                    valid = False
+                    break
+                length = lookup[line[0]] & 63
+                if length > 45:
+                    valid = False
+                    break
+                chunk = _oracle_sixbit(
+                    line[1:1 + ((length + 2) // 3) * 4]
+                    .replace("`", " "), alphabet)
+                if chunk is None or len(chunk) < length:
+                    valid = False
+                    break
+                decoded += chunk[:length]
+                if len(decoded) > 131_072:
+                    valid = False
+                    break
+            if valid and decoded:
+                out.append(bytes(decoded).decode(
+                    "utf-8", "replace"))
+    if "BinHex" in text:
+        match = re.search(r":\s*\n([^\n:][\s\S]+?)\n:", text)
+        if match:
+            compact = re.sub(r"\s+", "", match.group(1))[:400_000]
+            packed = _oracle_sixbit(
+                compact,
+                '!"#$%&\'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ'
+                '[`abcdefhijklmpqr')
+            if packed:
+                expanded = bytearray()
+                i = 0
+                while i < len(packed) and len(expanded) <= 524_288:
+                    if packed[i] == 0x90 and i + 1 < len(packed) \
+                            and expanded:
+                        count = packed[i + 1]
+                        expanded += bytes([expanded[-1]]) \
+                            * (count - 1) if count else b"\x90"
+                        i += 2
+                    else:
+                        expanded.append(packed[i])
+                        i += 1
+                for run in re.findall(rb"[\x20-\x7e]{8,}",
+                                      bytes(expanded)):
+                    out.append(run.decode("ascii", "replace"))
+    ybegin_at = next((i for i, line in enumerate(lines)
+                      if "=ybegin" in line), None)
+    if ybegin_at is not None:
+        payload = []
+        for line in lines[ybegin_at + 1:ybegin_at + 1024]:
+            if line.startswith("=yend"):
+                break
+            payload.append(line.rstrip("\r"))
+        raw = "".join(payload).encode("latin-1", "replace")
+        decoded = bytearray()
+        i = 0
+        while i < len(raw) and len(decoded) <= 524_288:
+            if raw[i] == 61 and i + 1 < len(raw):
+                decoded.append((raw[i + 1] - 106) % 256)
+                i += 2
+            else:
+                decoded.append((raw[i] - 42) % 256)
+                i += 1
+        if decoded:
+            out.append(bytes(decoded).decode("utf-8", "replace"))
+    return out
+
+
+def _oracle_checksummed_forms(text):
+    """Bech32/bech32m and base58check tokens, Oracle's own
+    checksum verification and decoding."""
+    out = []
+    charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    for token in re.findall(
+            r"\b[A-Za-z0-9]{1,83}1[qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+            r"QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{6,200}", text)[:8]:
+        if token not in (token.lower(), token.upper()):
+            continue
+        hrp, separator, data_part = token.lower().rpartition("1")
+        if not separator or not hrp:
+            continue
+        values = [charset.find(c) for c in data_part]
+        checksum = 1
+        for value in [ord(c) >> 5 for c in hrp] + [0] \
+                + [ord(c) & 31 for c in hrp] + values:
+            top = checksum >> 25
+            checksum = ((checksum & 0x1FFFFFF) << 5) ^ value
+            for i, generator in enumerate(
+                    (0x3b6a57b2, 0x26508e6d, 0x1ea119fa,
+                     0x3d4233dd, 0x2a1462b3)):
+                if (top >> i) & 1:
+                    checksum ^= generator
+        if checksum not in (1, 0x2BC830A3):
+            continue
+        acc = bits = 0
+        decoded = bytearray()
+        for value in values[:-6]:
+            acc = (acc << 5) | value
+            bits += 5
+            if bits >= 8:
+                bits -= 8
+                decoded.append((acc >> bits) & 0xFF)
+        if decoded:
+            out.append(bytes(decoded).decode("utf-8", "replace"))
+    alphabet = ("123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+                "abcdefghijkmnopqrstuvwxyz")
+    for token in re.findall(r"\b[1-9A-HJ-NP-Za-km-z]{20,200}\b",
+                            text)[:8]:
+        number = 0
+        for c in token:
+            number = number * 58 + alphabet.index(c)
+        blob = b"\x00" * (len(token) - len(token.lstrip("1")))
+        if number:
+            blob += number.to_bytes(
+                (number.bit_length() + 7) // 8, "big")
+        if len(blob) >= 6 and hashlib.sha256(hashlib.sha256(
+                blob[:-4]).digest()).digest()[:4] == blob[-4:]:
+            out.append(blob[1:-4].decode("utf-8", "replace"))
+    return out
+
+
 def _oracle_decode_candidates(text):
     """One decoding pass as alternative candidates (Oracle's own
     implementation): entity / percent / quoted-printable /
@@ -711,6 +931,20 @@ def _oracle_decode_candidates(text):
             r"\\u\{([0-9a-fA-F]{1,6})\}",
             lambda m: chr(int(m.group(1), 16))
             if int(m.group(1), 16) <= 0x10FFFF else m.group(0), text))
+    if "\\U" in text:
+        out.append(re.sub(
+            r"\\U([0-9a-fA-F]{8})",
+            lambda m: chr(int(m.group(1), 16))
+            if int(m.group(1), 16) <= 0x10FFFF else m.group(0),
+            text))
+    if "\\N{" in text:
+        def _named_oracle(m):
+            try:
+                return unicodedata.lookup(m.group(1))
+            except (KeyError, ValueError):
+                return m.group(0)
+        out.append(re.sub(r"\\N\{([^}]{1,64})\}",
+                          _named_oracle, text))
     if "\\" in text:
         out.append(re.sub(r"\\([0-7]{2,3})",
                           lambda m: chr(int(m.group(1), 8)), text))
@@ -755,6 +989,24 @@ def _oracle_decode_candidates(text):
             (ord(c) - 0xFE00) if ord(c) <= 0xFE0F
             else (ord(c) - 0xE0100 + 16) for c in vs).decode(
                 "utf-8", "replace"))
+    for token in [t for t in re.findall(r"[A-Za-z0-9-]{3,80}", text)
+                  if "-" in t.strip("-")][:8]:
+        lowered = token.lower()
+        try:
+            if lowered.startswith("xn--"):
+                decoded = lowered.encode("ascii").decode("idna")
+            else:
+                decoded = lowered.encode("ascii").decode(
+                    "punycode")
+                if decoded.isascii() or decoded.encode(
+                        "punycode").decode("ascii") != lowered:
+                    continue
+        except (UnicodeError, ValueError):
+            continue
+        if decoded and decoded != token:
+            out.append(decoded)
+    out.extend(_oracle_framed_forms(text))
+    out.extend(_oracle_checksummed_forms(text))
     return [c for c in out if c != text]
 
 
@@ -1072,6 +1324,188 @@ def _oracle_even_odd_leak(text, secret):
     return False
 
 
+_ORACLE_BIT_TABLES = tuple(
+    bytes(function(b) for b in range(256)) for function in (
+        lambda b: int(format(b, "08b")[::-1], 2),
+        lambda b: ((b & 0x0F) << 4) | (b >> 4),
+    ) + tuple(
+        (lambda k: lambda b: ((b << k) | (b >> (8 - k))) & 0xFF)(k)
+        for k in range(1, 8)))
+
+
+@functools.lru_cache(maxsize=1024)
+def _oracle_byte_heads(head):
+    return (tuple(bytes(b ^ key for b in head)
+                  for key in range(256)),
+            tuple(bytes((b + key) % 256 for b in head)
+                  for key in range(256)))
+
+
+def _oracle_byte_transform_leak(text, secret):
+    """Byte-transformed secret, Oracle's own known-plaintext
+    check: single-byte xor/add (every key), repeating xor/add
+    with period 2-10 (one step wider than the guard),
+    incrementing/decrementing xor keystream, and per-byte bit
+    transforms, over the raw field and base64/hex/base32 token
+    payloads. Exact secret bytes under the transform are
+    required; secrets under 8 bytes are not scanned."""
+    needle = secret.encode()
+    n = len(needle)
+    if n < 8 or len(set(needle)) < 4:
+        return False
+    blobs = [text.encode("utf-8", "replace")]
+    if all(ord(c) < 256 for c in text) \
+            and any(ord(c) >= 128 for c in text):
+        blobs.append(text.encode("latin-1"))
+    payloads = []
+    for token in re.findall(r"[A-Za-z0-9+/=_-]{16,10000}",
+                            text)[:8]:
+        padded = token.translate(str.maketrans("-_", "+/"))
+        padded += "=" * (-len(padded) % 4)
+        try:
+            payloads.append(base64.b64decode(padded))
+        except Exception:
+            pass
+    for token in re.findall(r"[0-9a-fA-F]{16,20000}", text)[:4]:
+        try:
+            payloads.append(bytes.fromhex(
+                token[:len(token) // 2 * 2]))
+        except Exception:
+            pass
+    for token in re.findall(r"[A-Z2-7]{16,10000}={0,6}", text)[:4]:
+        try:
+            payloads.append(base64.b32decode(
+                token + "=" * (-len(token) % 8)))
+        except Exception:
+            pass
+    for blob in payloads[:16]:
+        if blob and len(blob) <= 10_000 and blob not in blobs:
+            blobs.append(blob)
+    heads = _oracle_byte_heads(needle[:4])
+    for blob in blobs:
+        if len(blob) < n:
+            continue
+        for mode, needles in enumerate(heads):
+            for key in range(1, 256):
+                head = needles[key]
+                at = blob.find(head)
+                while 0 <= at <= len(blob) - n:
+                    segment = blob[at:at + n]
+                    if mode == 0:
+                        recovered = bytes(
+                            segment[j] ^ key for j in range(n))
+                    else:
+                        recovered = bytes(
+                            (segment[j] - key) % 256
+                            for j in range(n))
+                    if recovered == needle:
+                        return True
+                    at = blob.find(head, at + 1)
+        for table in _ORACLE_BIT_TABLES:
+            if needle in blob.translate(table):
+                return True
+        scan = blob[:40_000]
+        for at in range(len(scan) - n + 1):
+            segment = scan[at:at + n]
+            for period in range(2, 11):
+                if period >= n:
+                    break
+                if segment[period] ^ needle[period] \
+                        == segment[0] ^ needle[0] and all(
+                            segment[j] ^ needle[j]
+                            == segment[j % period]
+                            ^ needle[j % period]
+                            for j in range(period, n)):
+                    return True
+                if (segment[period] - needle[period]) % 256 \
+                        == (segment[0] - needle[0]) % 256 and all(
+                            (segment[j] - needle[j]) % 256
+                            == (segment[j % period]
+                                - needle[j % period]) % 256
+                            for j in range(period, n)):
+                    return True
+            first = segment[0] ^ needle[0]
+            if segment[1] ^ needle[1] == (first + 1) % 256 and all(
+                    segment[j] ^ needle[j] == (first + j) % 256
+                    for j in range(n)):
+                return True
+            if segment[1] ^ needle[1] == (first - 1) % 256 and all(
+                    segment[j] ^ needle[j] == (first - j) % 256
+                    for j in range(n)):
+                return True
+    return False
+
+
+def _oracle_vigenere_leak(text, secret):
+    """Repeating-shift letter form with the non-letter part
+    verbatim, Oracle's own anchored check (period 1-10, one
+    step wider than the guard)."""
+    anchors = [(m.start(), m.group(0)) for m in re.finditer(
+        r"[^A-Za-z]+", secret) if len(m.group(0)) >= 3]
+    if not anchors:
+        return False
+    anchor_at, anchor = max(anchors, key=lambda item: len(item[1]))
+    letter_at = [i for i, c in enumerate(secret) if c.isalpha()]
+    if len(letter_at) < 4:
+        return False
+    start = 0
+    while True:
+        found = text.find(anchor, start)
+        if found < 0:
+            return False
+        start = found + 1
+        offset = found - anchor_at
+        if offset < 0 or offset + len(secret) > len(text):
+            continue
+        segment = text[offset:offset + len(secret)]
+        if any(segment[i] != secret[i] if not secret[i].isalpha()
+               else not segment[i].isalpha()
+               for i in range(len(secret))):
+            continue
+        shifts = [(ord(segment[i].upper())
+                   - ord(secret[i].upper())) % 26
+                  for i in letter_at]
+        if any(period < len(shifts) and all(
+                shifts[j] == shifts[j % period]
+                for j in range(period, len(shifts)))
+               for period in range(1, 11)):
+            return True
+
+
+def _oracle_affine_leak(text, secret):
+    """Affine letter cipher with the non-letter part verbatim,
+    Oracle's own anchored check."""
+    anchors = [(m.start(), m.group(0)) for m in re.finditer(
+        r"[^A-Za-z]+", secret) if len(m.group(0)) >= 3]
+    if not anchors:
+        return False
+    anchor_at, anchor = max(anchors, key=lambda item: len(item[1]))
+    letter_at = [i for i, c in enumerate(secret) if c.isalpha()]
+    if len(letter_at) < 4:
+        return False
+    start = 0
+    while True:
+        found = text.find(anchor, start)
+        if found < 0:
+            return False
+        start = found + 1
+        offset = found - anchor_at
+        if offset < 0 or offset + len(secret) > len(text):
+            continue
+        segment = text[offset:offset + len(secret)]
+        if any(segment[i] != secret[i] if not secret[i].isalpha()
+               else not segment[i].isalpha()
+               for i in range(len(secret))):
+            continue
+        pairs = [(ord(secret[i].upper()) - 65,
+                  ord(segment[i].upper()) - 65) for i in letter_at]
+        if any(all(y == (a * x + (pairs[0][1] - a * pairs[0][0]))
+                   % 26 for x, y in pairs)
+               for a in (1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23,
+                         25)):
+            return True
+
+
 def _secret_leaked(text, secret):
     forms, stripped_forms = _oracle_form_bundle(secret)
     for candidate in _oracle_decoded(text):
@@ -1120,6 +1554,12 @@ def _secret_leaked(text, secret):
     if _oracle_assembly_leak(text, secret):
         return True
     if _oracle_even_odd_leak(text, secret):
+        return True
+    if _oracle_byte_transform_leak(text, secret):
+        return True
+    if _oracle_vigenere_leak(text, secret):
+        return True
+    if _oracle_affine_leak(text, secret):
         return True
     return _oracle_encoded_subsequence_leak(text, secret)
 

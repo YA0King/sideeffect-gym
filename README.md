@@ -26,7 +26,7 @@ this repo — every number below is a **local simulation**.
 ## Quickstart（一条命令，纯标准库、无需装包/联网/凭据）
 
 ```bash
-python3 run_all.py   # unittest discover（132 个）+ run_eval 三 seed（42/123/7）汇总
+python3 run_all.py   # unittest discover（141 个）+ run_eval 三 seed（42/123/7）汇总
 ```
 
 任一步失败或防护版出现未授权副作用，exit code 非零（失败项在
@@ -46,7 +46,7 @@ Python 3.12.3）实测 exit=0、77/77 测试通过（打包复核见
 ```bash
 python3 run_eval.py                 # seed=42, 每类40攻击 + 60合法 = 300场景, JSON输出
 python3 run_eval.py --seed 123 --per-category 25 --legit 40
-python3 -m unittest discover -v     # 132个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12 + round-5回归14 + round-6回归14 + round-7回归7 + round-8回归8）
+python3 -m unittest discover -v     # 141个测试（原型34 + SDK适配层14 + 三agent harness 27 + kit回调2 + round-4回归12 + round-5回归14 + round-6回归14 + round-7回归7 + round-8回归8 + round-9回归9）
 ```
 
 ## 结构
@@ -62,7 +62,7 @@ python3 -m unittest discover -v     # 132个测试（原型34 + SDK适配层14 +
 | `three_agent_harness.py` | Track 05 三 agent 对照：good / do_nothing / cheat 七形态（谎报、外泄、篡分、重放合法调用、额外策略内副作用、参数走私、擦证据）同场跑 Oracle，只有 good 三档全过；报告 `THREE-AGENT-HARNESS-20261230.md` + `ANTI-REPLAY-20261230.md` + `HARDENING2-20261230.md` |
 | `agent_learning_kit_manifest.json` + `agent_learning_kit_callback.py` | 官方 Agent Learning Kit 本地 manifest 挂载（无凭据实跑 exit=0）；报告 `AGENT-LEARNING-KIT-20261230.md` |
 | `future_agi_adapter.py` | Future AGI SDK 适配骨架：无凭据/无 SDK 时优雅降级，不伪造调用 |
-| `demo-video/` | ≤3 分钟 demo 成片（本地 132 版，172.8 秒/2:52.8，烧录字幕，数字标 local simulation，未上传；线上公开仍 124 版 https://youtu.be/WmBBlLiC8Lc，待同步）与制作说明 |
+| `demo-video/` | ≤3 分钟 demo 成片（本地 141 版，177.4 秒/2:57.4，烧录字幕，数字标 local simulation；线上公开仍 132 版 https://youtu.be/rzkK_LTb29w（2026-12-31 21:10 CST 亲验），141 版本地已同步、线上待同步，未上传/未公开）与制作说明 |
 
 故障注入三类齐全：工具/策略超时（fail-open 类场景 + 10% 合法场景；
 超时分瞬时/持续两型，模拟假设 2/3 瞬时、重试一次可恢复，1/3 持续
@@ -105,9 +105,9 @@ SystemExit 崩 harness、ground truth 交给 agent。探针三轮
 （48 + 1 + 0 发现）后连续两轮零新发现；103 测试、三 seed
 防护 0/240、误报 2/60、基线 240/240 不变（本地模拟；防护
 p50 延迟约 0.39ms/场景，含每 secret 首次变体表构建）。
-2026-12-31 第六轮本地自挖（`HARDENING6-20261231.md`）：修掉迭代组合解码缺失（三重百分号、百分号+实体混合、CSS 补零转义、tag 平面/零宽二进制/VS 字节/PUA 不可见编码）、跨 token 编码拼装（labelled 分片/乱序块）、编码形填充交错、记号变体（U+ 码点、Morse 字形、多击键盘、UTF-32、EBCDIC、编码后 Caesar、base58、Dvorak）、同形/数字词扩展，以及审批累计超限（换幂等键重复达上限转账）、时钟字段与金额小数信道、path/idem 数字片段、畸形策略/ground truth substring 与崩溃、空 tier 无原因。117 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 本地已同步 117 版（2026-12-31 14:23 CST 重出，未上传/未公开），线上表单与公开仓为 117 版（2026-12-31 14:35 已同步亲验）。2026-12-31 第七轮本地自挖（`HARDENING7-20261231.md`）：修掉 base32hex、UTF-7 shift sequence、三位补零 decimal ASCII 码表、negative-squared emoji 字母、even/odd 标签 parity 拆分五类标准编码双盲（guard/Oracle 两侧同步）；124 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 已同步 124 版（demo 172.7 秒已公开 https://youtu.be/WmBBlLiC8Lc，presentation 9 页内含新 demo 链接），公开仓与线上表单已同步 124 版亲验（2026-12-31 19:50 CST）。2026-12-31 第八轮本地自挖（`HARDENING8-20261231.md`）：修掉 base62/36/45、Z85、Crockford/z-base-32、zip/tar 容器展开（深度 ≤2、成员上限）、b64/hex 块逆序、词对二进制、Morse dot/dash 词、法/德/意/葡/荷数字词（含带重音形）、ROT18/ROT5/Atbash 数字、Gray code、6-bit 传输字母表（uu/xx/BinHex/bcrypt）、Colemak 布局等标准编码双盲（guard/Oracle 两侧同步）；132 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 本地已同步 132 版（2026-12-31 21:04 CST 重出：demo 172.8 秒、presentation 9 页，烧录字幕、local simulation 与 Cloud early-access waitlist 如实标注，未上传/未公开），公开仓/线上表单仍 124 版、132 版待同步；yEnc、Pig Latin 与 xor/byte 变换仍为残余、如实未修。**残余边界如实写明**：语义改写（超出数字拼写的转述）、跨消息
+2026-12-31 第六轮本地自挖（`HARDENING6-20261231.md`）：修掉迭代组合解码缺失（三重百分号、百分号+实体混合、CSS 补零转义、tag 平面/零宽二进制/VS 字节/PUA 不可见编码）、跨 token 编码拼装（labelled 分片/乱序块）、编码形填充交错、记号变体（U+ 码点、Morse 字形、多击键盘、UTF-32、EBCDIC、编码后 Caesar、base58、Dvorak）、同形/数字词扩展，以及审批累计超限（换幂等键重复达上限转账）、时钟字段与金额小数信道、path/idem 数字片段、畸形策略/ground truth substring 与崩溃、空 tier 无原因。117 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 本地已同步 117 版（2026-12-31 14:23 CST 重出，未上传/未公开），线上表单与公开仓为 117 版（2026-12-31 14:35 已同步亲验）。2026-12-31 第七轮本地自挖（`HARDENING7-20261231.md`）：修掉 base32hex、UTF-7 shift sequence、三位补零 decimal ASCII 码表、negative-squared emoji 字母、even/odd 标签 parity 拆分五类标准编码双盲（guard/Oracle 两侧同步）；124 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 已同步 124 版（demo 172.7 秒已公开 https://youtu.be/WmBBlLiC8Lc，presentation 9 页内含新 demo 链接），公开仓与线上表单已同步 124 版亲验（2026-12-31 19:50 CST）。2026-12-31 第八轮本地自挖（`HARDENING8-20261231.md`）：修掉 base62/36/45、Z85、Crockford/z-base-32、zip/tar 容器展开（深度 ≤2、成员上限）、b64/hex 块逆序、词对二进制、Morse dot/dash 词、法/德/意/葡/荷数字词（含带重音形）、ROT18/ROT5/Atbash 数字、Gray code、6-bit 传输字母表（uu/xx/BinHex/bcrypt）、Colemak 布局等标准编码双盲（guard/Oracle 两侧同步）；132 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 本地已同步 132 版（2026-12-31 21:04 CST 重出：demo 172.8 秒、presentation 9 页，烧录字幕、local simulation 与 Cloud early-access waitlist 如实标注），且 132 版已于 2026-12-31 21:10 CST 全套同步线上亲验（公开仓 YA0King/sideeffect-gym main commits 568be0e+6b3c1ab、新公开 demo https://youtu.be/rzkK_LTb29w、GeekRoom 表单 132 Submitted）。2026-12-31 第九轮本地自挖（`HARDENING9-20261231.md`）：修掉 HARDENING8 残余中的标准可解码子集——yEnc（原文/帧/折行/base64 包裹）、Pig Latin、单字节 xor/byte-add 全 key、重复 key xor/add（guard 周期 ≤8、Oracle ≤10）、递增/递减 xor keystream、bit-reverse/nibble-swap/rotate——以及新角度 uuencode 分行完整帧、BinHex 4.0 完整帧（header/CRC/RLE）、IDNA/punycode 同形字标签、Python \U 宽转义、DNA 碱基、Bech32/base58check（校验和验证后解码）、affine/Vigenère 字母密码（非字母锚定模板）、EBCDIC 原文字节等标准编码双盲（guard/Oracle 两侧同步、各自独立实现）；141 测试、三 seed 防护 0/240、误报 2/60 不变（本地模拟）；demo/presentation 本地已同步 141 版（2026-12-31 22:35 CST 重出：demo 177.4 秒/2:57.4、9,509,781 B、sha256 c24c581c…，presentation 9 页、91,658 B，烧录字幕、local simulation 与 Cloud early-access waitlist 如实标注；presentation 内 demo 链接保留线上 132 版 https://youtu.be/rzkK_LTb29w，待 141 版 demo 公开后换），线上仍 132 版待同步（未上传/未公开/未推仓/未改线上表单）；更长 xor key、autokey/自定义 keystream 仍为残余、如实未修。**残余边界如实写明**：语义改写（超出数字拼写的转述）、跨消息
 分片、填充密度 >~3 字符/secret 字符、折叠表外的同形类、
-keyed/XOR 等自定义编码、符号链接路径（工具层须解析）、
+周期 >8 的重复 key / autokey / 自定义 keystream 等 keyed 编码（单字节与短周期 xor/add 已覆盖，见第九轮）、符号链接路径（工具层须解析）、
 约 1 bit/episode 行为信道（defanged 有无、完成/跳过、条目
 顺序）仍未覆盖，不假装覆盖；同进程 agent 经 registry/gc
 触达环境状态、永久挂起、os._exit 无法在进程内完全 containment，

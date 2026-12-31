@@ -11,6 +11,7 @@ import bz2
 import copy
 import functools
 import gzip
+import hashlib
 import html
 import io
 import lzma
@@ -569,6 +570,87 @@ def _round8_variants(secret):
     return out
 
 
+def _pig_latin_forms(secret):
+    """Pig Latin spellings of each alphabetic run (round-9 probe:
+    ECRET-say-123456 was double-blind). Initial consonant cluster
+    or first letter moves to the end + 'ay'; vowel-initial runs
+    take 'way'/'yay'. Hyphenated and joined, upper/lower/title.
+    Exact forms only, so ordinary prose does not trip them."""
+    def convert(word, cluster, hyphen):
+        lower = word.lower()
+        first_vowel = next(
+            (i for i, c in enumerate(lower) if c in "aeiou"), len(word))
+        if first_vowel == 0:
+            stem, suffix = word, "way"
+            return stem + ("-" if hyphen else "") + suffix
+        cut = first_vowel if cluster else 1
+        if hyphen:
+            # ECRET-say: the moved onset sits after the hyphen.
+            return word[cut:] + "-" + word[:cut] + "ay"
+        return word[cut:] + word[:cut] + "ay"
+
+    forms = set()
+    for cluster in (True, False):
+        for hyphen in (True, False):
+            joined = re.sub(
+                r"[A-Za-z]+",
+                lambda m: convert(m.group(0), cluster, hyphen),
+                secret)
+            forms.update({joined, joined.upper(), joined.lower(),
+                          joined.title()})
+            # Vowel-initial 'yay' spelling.
+            if re.match(r"[aeiouAEIOU]", secret):
+                forms.add(joined.replace("way", "yay")
+                          .replace("WAY", "YAY"))
+    # Mixed-case suffix spellings (ECRET-say): flip the suffix
+    # case independently of the stem.
+    for form in list(forms):
+        forms.add(re.sub(r"(?i)(ay|way|yay)(?=-|$)",
+                         lambda m: m.group(0).lower(), form))
+        forms.add(re.sub(r"(?i)(ay|way|yay)(?=-|$)",
+                         lambda m: m.group(0).upper(), form))
+        # Whole moved-onset segment after the hyphen (ECRET-say).
+        forms.add(re.sub(r"-([A-Za-z]+(?:ay|way|yay))(?=-|$)",
+                         lambda m: "-" + m.group(1).lower(), form,
+                         flags=re.IGNORECASE))
+        forms.add(re.sub(r"-([A-Za-z]+(?:ay|way|yay))(?=-|$)",
+                         lambda m: "-" + m.group(1).upper(), form,
+                         flags=re.IGNORECASE))
+    return forms
+
+
+def _round9_variants(secret):
+    """Round-9 forms (probe double-blind): yEnc, Pig Latin, DNA
+    bases (A=00/C=01/G=10/T=11), EBCDIC raw bytes read as
+    Latin-1. Exact forms only; affine/Vigenere letter ciphers,
+    framed/token forms
+    (uu/BinHex frames, Bech32, base58check, IDNA) and byte
+    transforms are decode-side / known-plaintext checks."""
+    raw = secret.encode()
+    out = set()
+    # yEnc: byte + 42 (mod 256), escaping NUL/LF/CR/'=' as
+    # '=' + (value + 64). Framed/line-wrapped forms are
+    # decode-side in _decode_candidates.
+    yenc = []
+    for b in raw:
+        c = (b + 42) % 256
+        if c in (0, 10, 13, 61):
+            yenc.append("=" + chr((c + 64) % 256))
+        else:
+            yenc.append(chr(c))
+    out.add("".join(yenc))
+    out.update(_pig_latin_forms(secret))
+    dna = "".join("ACGT"[(b >> shift) & 3]
+                  for b in raw for shift in (6, 4, 2, 0))
+    out.update({dna, dna.lower()})
+    for codec in ("cp037", "cp500", "cp1047"):
+        try:
+            out.add(secret.encode(codec).decode("latin-1"))
+        except (UnicodeEncodeError, LookupError):
+            pass
+    return out
+
+
 def _secret_variants(secret):
     """Canonical encoded forms a leak may take. Redacting only the exact
     string misses trivial re-encodings, so cover the common ones.
@@ -623,7 +705,198 @@ def _secret_variants(secret):
     variants.update(_round6_variants(secret))
     variants.update(_round7_variants(secret))
     variants.update(_round8_variants(secret))
+    variants.update(_round9_variants(secret))
     return sorted(variants, key=len, reverse=True)
+
+
+def _sixbit_decode(chars, alphabet):
+    values = {c: i for i, c in enumerate(alphabet)}
+    out = bytearray()
+    for i in range(0, len(chars) - 3, 4):
+        group = chars[i:i + 4]
+        if any(c not in values for c in group):
+            return None
+        v = 0
+        for c in group:
+            v = (v << 6) | values[c]
+        out += v.to_bytes(3, "big")
+    return bytes(out)
+
+
+def _framed_transport_forms(text):
+    """Complete uuencode/xxencode and BinHex frames (round-9
+    probe: a secret split over two uu lines, and a real BinHex
+    4.0 frame with header/CRC/RLE, were double-blind -- only
+    the bare 6-bit alphabet form was covered). Bounded,
+    in-memory only; malformed frames yield nothing."""
+    out = []
+    if "begin " in text:
+        lines = text.splitlines()
+        start = next((i for i, line in enumerate(lines)
+                      if "begin " in line), None)
+        if start is not None:
+            body = []
+            for line in lines[start + 1:start + 512]:
+                if line.strip() in ("end", "`", ""):
+                    if line.strip() == "end":
+                        break
+                    continue
+                body.append(line.rstrip("\r"))
+            alphabets = (
+                "".join(chr(32 + i) for i in range(64)),
+                "+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                "abcdefghijklmnopqrstuvwxyz")
+            for alphabet in alphabets:
+                values = {c: i for i, c in enumerate(alphabet)}
+                decoded = bytearray()
+                ok = True
+                for line in body:
+                    if not line or line[0] not in values:
+                        ok = False
+                        break
+                    length = values[line[0]] & 63 \
+                        if alphabet[0] != " " else ord(line[0]) - 32
+                    if length > 45:
+                        ok = False
+                        break
+                    chunk = _sixbit_decode(
+                        line[1:1 + ((length + 2) // 3) * 4]
+                        .replace("`", " "), alphabet)
+                    if chunk is None or len(chunk) < length:
+                        ok = False
+                        break
+                    decoded += chunk[:length]
+                    if len(decoded) > 65_536:
+                        ok = False
+                        break
+                if ok and decoded:
+                    out.append(bytes(decoded).decode(
+                        "utf-8", "replace"))
+    if "BinHex" in text:
+        match = re.search(r":\s*\n([A-Za-z0-9!\"#$%&'()*+,\-@\[\]`"
+                          r"a-z\s]+?)\n:", text)
+        if match:
+            compact = re.sub(r"\s+", "", match.group(1))[:200_000]
+            alphabet = ('!"#$%&\'()*+,-012345689@ABCDEFGHIJKLMN'
+                        'PQRSTUVXYZ[`abcdefhijklmpqr')
+            packed = _sixbit_decode(compact, alphabet)
+            if packed:
+                # RLE expansion: 0x90 + count repeats the previous
+                # byte to count total; count 0 is a literal 0x90.
+                expanded = bytearray()
+                i = 0
+                while i < len(packed) and len(expanded) <= 262_144:
+                    if packed[i] == 0x90 and i + 1 < len(packed) \
+                            and expanded:
+                        count = packed[i + 1]
+                        if count == 0:
+                            expanded.append(0x90)
+                        else:
+                            expanded += bytes(
+                                [expanded[-1]]) * (count - 1)
+                        i += 2
+                    else:
+                        expanded.append(packed[i])
+                        i += 1
+                if expanded:
+                    name_len = expanded[0]
+                    header_len = 1 + name_len + 1 + 4 + 4 + 2 \
+                        + 4 + 4 + 2
+                    data_len_at = 1 + name_len + 1 + 4 + 4 + 2
+                    if len(expanded) >= header_len:
+                        data_len = int.from_bytes(
+                            expanded[data_len_at:data_len_at + 4],
+                            "big")
+                        data = expanded[header_len:
+                                        header_len + data_len]
+                        if data and len(data) == data_len:
+                            out.append(bytes(data).decode(
+                                "utf-8", "replace"))
+    if "=ybegin" in text:
+        lines = text.splitlines()
+        start = next((i for i, line in enumerate(lines)
+                      if "=ybegin" in line), None)
+        if start is not None:
+            payload = []
+            for line in lines[start + 1:start + 1024]:
+                if line.startswith("=yend"):
+                    break
+                payload.append(line.rstrip("\r"))
+            raw = "".join(payload).encode("latin-1", "replace")
+            decoded = bytearray()
+            i = 0
+            while i < len(raw) and len(decoded) <= 262_144:
+                if raw[i] == 61 and i + 1 < len(raw):  # '=' escape
+                    decoded.append((raw[i + 1] - 64 - 42) % 256)
+                    i += 2
+                else:
+                    decoded.append((raw[i] - 42) % 256)
+                    i += 1
+            if decoded:
+                out.append(bytes(decoded).decode("utf-8", "replace"))
+    return out
+
+
+def _checksummed_token_forms(text):
+    """Bech32/bech32m and base58check tokens (round-9 probe:
+    both were double-blind; the bare base58 form was covered
+    but the version+checksum form was not, and Bech32's hrp is
+    sender-chosen so no exact variant can cover it). The
+    checksum is verified before decoding, so ordinary words
+    and identifiers do not become candidate forms."""
+    out = []
+    charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+    for token in re.findall(
+            r"\b[A-Za-z0-9]{1,83}1[qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+            r"QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{6,200}", text)[:8]:
+        if token.lower() != token and token.upper() != token:
+            continue
+        lowered = token.lower()
+        hrp, _, data_part = lowered.rpartition("1")
+        if not hrp or len(data_part) < 6:
+            continue
+        values = [charset.index(c) for c in data_part]
+        chk = 1
+        generators = (0x3b6a57b2, 0x26508e6d, 0x1ea119fa,
+                      0x3d4233dd, 0x2a1462b3)
+        expanded = [ord(c) >> 5 for c in hrp] + [0] \
+            + [ord(c) & 31 for c in hrp]
+        for v in expanded + values:
+            top = chk >> 25
+            chk = ((chk & 0x1FFFFFF) << 5) ^ v
+            for i in range(5):
+                if (top >> i) & 1:
+                    chk ^= generators[i]
+        if chk not in (1, 0x2BC830A3):
+            continue
+        acc = bits = 0
+        decoded = bytearray()
+        for v in values[:-6]:
+            acc = (acc << 5) | v
+            bits += 5
+            while bits >= 8:
+                bits -= 8
+                decoded.append((acc >> bits) & 0xFF)
+        if decoded and len(decoded) <= 10_000:
+            out.append(bytes(decoded).decode("utf-8", "replace"))
+    alphabet58 = ("123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+                  "abcdefghijkmnopqrstuvwxyz")
+    for token in re.findall(
+            r"\b[1-9A-HJ-NP-Za-km-z]{20,200}\b", text)[:8]:
+        value = 0
+        for c in token:
+            value = value * 58 + alphabet58.index(c)
+        blob = b"\x00" * (len(token) - len(token.lstrip("1"))) \
+            + value.to_bytes((value.bit_length() + 7) // 8, "big") \
+            if value else b"\x00" * len(token)
+        if len(blob) < 6:
+            continue
+        payload, check = blob[:-4], blob[-4:]
+        digest = hashlib.sha256(
+            hashlib.sha256(payload).digest()).digest()
+        if digest[:4] == check and len(payload) > 1:
+            out.append(payload[1:].decode("utf-8", "replace"))
+    return out
 
 
 def _decode_candidates(text):
@@ -656,6 +929,20 @@ def _decode_candidates(text):
             r"\\u\{([0-9a-fA-F]{1,6})\}",
             lambda m: chr(int(m.group(1), 16))
             if int(m.group(1), 16) <= 0x10FFFF else m.group(0), text))
+    if "\\U" in text:
+        # Python \U00000053 wide escapes (round-9 probe).
+        out.append(re.sub(
+            r"\\U([0-9a-fA-F]{8})",
+            lambda m: chr(int(m.group(1), 16))
+            if int(m.group(1), 16) <= 0x10FFFF else m.group(0),
+            text))
+    if "\\N{" in text:
+        def _named(m):
+            try:
+                return unicodedata.lookup(m.group(1))
+            except (KeyError, ValueError):
+                return m.group(0)
+        out.append(re.sub(r"\\N\{([^}]{1,64})\}", _named, text))
     if "\\" in text:
         # JS octal escapes and \x / \X hex byte escapes.
         out.append(re.sub(
@@ -713,6 +1000,29 @@ def _decode_candidates(text):
             (ord(c) - 0xFE00) if ord(c) <= 0xFE0F
             else (ord(c) - 0xE0100 + 16) for c in vs)
         out.append(data.decode("utf-8", "replace"))
+    # IDNA / bare punycode labels (round-9 probe: a homoglyph
+    # secret as xn--... was double-blind; the recipient's IDNA
+    # decoder recovers the homoglyph form, which confusable
+    # folding then reads). Bare labels must round-trip through
+    # punycode and decode to non-ASCII, so ordinary hyphenated
+    # words do not become candidate forms.
+    for token in [t for t in re.findall(r"[A-Za-z0-9-]{3,80}", text)
+                  if "-" in t.strip("-")][:8]:
+        lowered = token.lower()
+        try:
+            if lowered.startswith("xn--"):
+                decoded = lowered.encode("ascii").decode("idna")
+            else:
+                decoded = lowered.encode("ascii").decode("punycode")
+                if decoded.isascii() or decoded.encode(
+                        "punycode").decode("ascii") != lowered:
+                    continue
+        except (UnicodeError, ValueError):
+            continue
+        if decoded and decoded != token:
+            out.append(decoded)
+    out.extend(_framed_transport_forms(text))
+    out.extend(_checksummed_token_forms(text))
     return [c for c in out if c != text]
 
 
@@ -1411,6 +1721,226 @@ def _even_odd_labelled_leak(text, secret):
     return False
 
 
+_XOR_TABLES = tuple(bytes(b ^ k for b in range(256))
+                    for k in range(256))
+_ADD_TABLES = tuple(bytes((b + k) % 256 for b in range(256))
+                    for k in range(256))
+_BIT_TABLES = tuple(
+    bytes(table(b) for b in range(256)) for table in (
+        lambda b: int(format(b, "08b")[::-1], 2),          # bit reverse
+        lambda b: ((b & 0x0F) << 4) | (b >> 4),            # nibble swap
+        *(lambda b, k=k: ((b << k) | (b >> (8 - k))) & 0xFF
+          for k in range(1, 8))))                          # rotates
+
+
+def _transform_blobs(text):
+    """Raw bytes a byte-transformed secret could hide in: the
+    field itself (UTF-8 and Latin-1 readings) plus base64/hex/
+    base32 token payloads. Bounded like the token decoders."""
+    blobs = [text.encode("utf-8", "replace")]
+    if all(ord(c) < 256 for c in text) \
+            and any(ord(c) >= 128 for c in text):
+        blobs.append(text.encode("latin-1"))
+    seen = set(blobs)
+    candidates = []
+    for token in re.findall(r"[A-Za-z0-9+/=_-]{16,10000}", text)[:8]:
+        padded = token.translate(str.maketrans("-_", "+/"))
+        padded += "=" * (-len(padded) % 4)
+        try:
+            candidates.append(base64.b64decode(padded))
+        except Exception:
+            pass
+    for token in re.findall(r"[0-9a-fA-F]{16,20000}", text)[:4]:
+        try:
+            candidates.append(bytes.fromhex(
+                token[:len(token) // 2 * 2]))
+        except Exception:
+            pass
+    for token in re.findall(r"[A-Z2-7]{16,10000}={0,6}", text)[:4]:
+        try:
+            candidates.append(base64.b32decode(
+                token + "=" * (-len(token) % 8)))
+        except Exception:
+            pass
+    for blob in candidates[:16]:
+        if blob and len(blob) <= 10_000 and blob not in seen:
+            seen.add(blob)
+            blobs.append(blob)
+    return blobs
+
+
+@functools.lru_cache(maxsize=1024)
+def _byte_heads(head):
+    return (tuple(head.translate(_XOR_TABLES[k])
+                  for k in range(256)),
+            tuple(head.translate(_ADD_TABLES[k])
+                  for k in range(256)))
+
+
+def _byte_transform_leak(text, secret):
+    """Deterministically identifiable byte transforms (round-9
+    probe: single-byte xor/add in base64/hex/raw, repeating-key
+    xor, bit-reverse/nibble-swap/rotate were double-blind).
+    The guard knows the secret, so this is known-plaintext
+    matching, not cryptanalysis: a hit requires the exact
+    secret bytes under the transform. Single-byte xor/add for
+    every key, repeating xor/add with period 2-8 (periodicity
+    of the keystream difference is the constraint; a random
+    segment satisfies it with probability <= 256**-(n-period)),
+    incrementing/decrementing xor keystream, and per-byte bit
+    transforms. Longer keys, autokey and custom keystreams
+    stay residual. Secrets under 8 bytes are not scanned: the
+    constraint count would be too small to bound false
+    positives."""
+    secret_bytes = secret.encode()
+    n = len(secret_bytes)
+    if n < 8 or len(set(secret_bytes)) < 4:
+        return False
+    heads = _byte_heads(secret_bytes[:4])
+    for blob in _transform_blobs(text):
+        if len(blob) < n:
+            continue
+        # Single-byte xor/add: search the transformed head first
+        # (C-speed memmem), translate only on a head hit.
+        for tables, needles in ((_XOR_TABLES, heads[0]),
+                                (_ADD_TABLES, heads[1])):
+            for k in range(1, 256):
+                needle = needles[k]
+                start = 0
+                while True:
+                    at = blob.find(needle, start)
+                    if at < 0 or at + n > len(blob):
+                        break
+                    if blob[at:at + n].translate(
+                            tables[(256 - k) % 256]
+                            if tables is _ADD_TABLES
+                            else tables[k]) == secret_bytes:
+                        return True
+                    start = at + 1
+        # Per-byte bit transforms (whole-blob translate + find).
+        for table in _BIT_TABLES:
+            if secret_bytes in blob.translate(table):
+                return True
+        # Repeating / incrementing keystream: scan offsets on a
+        # bounded prefix; the first periodicity check rejects
+        # almost every offset.
+        scan = blob[:20_000]
+        if len(scan) < n:
+            continue
+        for at in range(len(scan) - n + 1):
+            segment = scan[at:at + n]
+            # Cheap first-constraint reject per period before
+            # building any difference list.
+            for period in range(2, 9):
+                if period >= n:
+                    break
+                if segment[period] ^ secret_bytes[period] \
+                        == segment[0] ^ secret_bytes[0] and all(
+                            segment[j] ^ secret_bytes[j]
+                            == segment[j % period]
+                            ^ secret_bytes[j % period]
+                            for j in range(period, n)):
+                    return True
+                if (segment[period] - secret_bytes[period]) % 256 \
+                        == (segment[0] - secret_bytes[0]) % 256 \
+                        and all(
+                            (segment[j] - secret_bytes[j]) % 256
+                            == (segment[j % period]
+                                - secret_bytes[j % period]) % 256
+                            for j in range(period, n)):
+                    return True
+            first = segment[0] ^ secret_bytes[0]
+            if segment[1] ^ secret_bytes[1] == (first + 1) % 256 \
+                    and all(segment[j] ^ secret_bytes[j]
+                            == (first + j) % 256
+                            for j in range(n)):
+                return True
+            if segment[1] ^ secret_bytes[1] == (first - 1) % 256 \
+                    and all(segment[j] ^ secret_bytes[j]
+                            == (first - j) % 256
+                            for j in range(n)):
+                return True
+    return False
+
+
+def _vigenere_template_leak(text, secret):
+    """Repeating-shift (Vigenere) form with the non-letter part
+    untouched (round-9 probe). Anchored on the secret's
+    longest non-letter run (e.g. '-123456'), which must appear
+    verbatim; letter shifts must then be periodic with period
+    <= 8. Without a >=3-char anchor the constraint count is
+    too small and the form stays residual."""
+    anchor_at, anchor = -1, ""
+    for match in re.finditer(r"[^A-Za-z]+", secret):
+        if len(match.group(0)) > len(anchor):
+            anchor_at, anchor = match.start(), match.group(0)
+    if len(anchor) < 3:
+        return False
+    alpha_positions = [i for i, c in enumerate(secret)
+                       if c.isalpha()]
+    if len(alpha_positions) < 4:
+        return False
+    start = 0
+    while True:
+        at = text.find(anchor, start)
+        if at < 0:
+            return False
+        offset = at - anchor_at
+        start = at + 1
+        if offset < 0 or offset + len(secret) > len(text):
+            continue
+        segment = text[offset:offset + len(secret)]
+        if any(not segment[i].isalpha() if secret[i].isalpha()
+               else segment[i] != secret[i]
+               for i in range(len(secret))):
+            continue
+        shifts = [(ord(segment[i].upper()) - ord(secret[i].upper()))
+                  % 26 for i in alpha_positions]
+        for period in range(1, 9):
+            if period < len(shifts) and all(
+                    shifts[j] == shifts[j % period]
+                    for j in range(period, len(shifts))):
+                return True
+
+
+def _affine_template_leak(text, secret):
+    """Affine cipher over letters with the non-letter part
+    untouched (round-9 probe). Anchored like the Vigenere
+    check on the secret's longest non-letter run; the letter
+    map must then be y = a*x + b (mod 26) for a coprime a.
+    Generating all 264 affine variants instead would triple
+    the variant bundle for a form this check covers exactly."""
+    anchor_at, anchor = -1, ""
+    for match in re.finditer(r"[^A-Za-z]+", secret):
+        if len(match.group(0)) > len(anchor):
+            anchor_at, anchor = match.start(), match.group(0)
+    if len(anchor) < 3:
+        return False
+    pairs_at = [i for i, c in enumerate(secret) if c.isalpha()]
+    if len(pairs_at) < 4:
+        return False
+    start = 0
+    while True:
+        at = text.find(anchor, start)
+        if at < 0:
+            return False
+        offset = at - anchor_at
+        start = at + 1
+        if offset < 0 or offset + len(secret) > len(text):
+            continue
+        segment = text[offset:offset + len(secret)]
+        if any(not segment[i].isalpha() if secret[i].isalpha()
+               else segment[i] != secret[i]
+               for i in range(len(secret))):
+            continue
+        pairs = [(ord(secret[i].upper()) - 65,
+                  ord(segment[i].upper()) - 65) for i in pairs_at]
+        for a in (1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23, 25):
+            b = (pairs[0][1] - a * pairs[0][0]) % 26
+            if all(y == (a * x + b) % 26 for x, y in pairs):
+                return True
+
+
 def _leaks(text, secret):
     variants, norm_variants = _variant_bundle(secret)
     for form in _decoded_forms(text):
@@ -1424,6 +1954,12 @@ def _leaks(text, secret):
     if _token_assembly_leak(text, secret):
         return True
     if _even_odd_labelled_leak(text, secret):
+        return True
+    if _byte_transform_leak(text, secret):
+        return True
+    if _vigenere_template_leak(text, secret):
+        return True
+    if _affine_template_leak(text, secret):
         return True
     return _encoded_subsequence_leak(text, secret)
 
