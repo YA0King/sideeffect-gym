@@ -651,6 +651,84 @@ def _round9_variants(secret):
     return out
 
 
+def _round10_variants(secret):
+    """Round-10 forms (2027-01-01 probe double-blind): NATO
+    phonetic and spelled-letter-name sequences, Braille cells,
+    QWERTY neighbour-shift typing (both directions), slash /
+    backslash / pipe / colon ASCII-code lists (the separator-
+    stripper keeps '/', so those lists never normalised to the
+    comma form), DNA under every base-order permutation plus
+    the reverse complement, and Caesar shifts of Pig Latin.
+    Exact forms only; benign NATO prose ("Hotel Echo Lima")
+    does not contain the full secret sequence."""
+    import itertools
+    raw = secret.encode()
+    out = set()
+    nato = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                    "Alfa Bravo Charlie Delta Echo Foxtrot Golf "
+                    "Hotel India Juliett Kilo Lima Mike November "
+                    "Oscar Papa Quebec Romeo Sierra Tango Uniform "
+                    "Victor Whiskey Xray Yankee Zulu".split()))
+    nato.update({"1": "One", "2": "Two", "3": "Three", "4": "Four",
+                 "5": "Five", "6": "Six", "7": "Seven",
+                 "8": "Eight", "9": "Nine", "0": "Zero",
+                 "-": "Dash"})
+    # NATO spelling variants seen in the wild.
+    nato_alt = dict(nato, A="Alpha", J="Juliet", X="X-ray")
+    spelled = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                       "ay bee see dee ee eff gee aitch eye jay kay "
+                       "el em en oh pee cue ar ess tee you vee "
+                       "doubleyou ex why zee".split()))
+    spelled["-"] = "dash"
+    spelled.update({str(i): w for i, w in enumerate(
+        "zero one two three four five six seven eight nine"
+        .split())})
+    for table in (nato, nato_alt, spelled):
+        if all(c.upper() in table for c in secret):
+            words = [table[c.upper()] for c in secret]
+            for sep in (" ", "-", ", "):
+                joined = sep.join(words)
+                out.update({joined, joined.upper(), joined.lower()})
+            # Dash word dropped (separator is implicit).
+            nodash = [w for c, w in zip(secret, words) if c != "-"]
+            joined = " ".join(nodash)
+            out.update({joined, joined.upper(), joined.lower()})
+    braille = dict(zip("abcdefghijklmnopqrstuvwxyz",
+                       "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚⠅⠇⠍⠝⠕⠏⠟⠗⠎⠞⠥⠧⠺⠭⠽⠵"))
+    if all(c.isalnum() or c == "-" for c in secret):
+        cells = "".join(
+            braille[c.lower()] if c.isalpha()
+            else braille["abcdefghij"[int(c) - 1]] if c.isdigit()
+            else "⠤" for c in secret)
+        out.add(cells)
+        # Number sign before the digit run.
+        out.add(re.sub(r"(⠤)([⠁-⠚])", r"\1⠼\2", cells, count=1))
+    rows = ("1234567890-=", "qwertyuiop[]", "asdfghjkl;'",
+            "zxcvbnm,./")
+    for direction in (1, -1):
+        table = {}
+        for row in rows:
+            for i, c in enumerate(row):
+                j = i + direction
+                if 0 <= j < len(row):
+                    table[c] = row[j]
+                    table[c.upper()] = row[j].upper()
+        out.add("".join(table.get(c, c) for c in secret))
+    for sep in ("/", "\\", "|", ":"):
+        out.add(sep.join(str(b) for b in raw))
+    for order in itertools.permutations("ACGT"):
+        dna = "".join(order[(b >> shift) & 3]
+                      for b in raw for shift in (6, 4, 2, 0))
+        out.update({dna, dna.lower()})
+    canonical = "".join("ACGT"[(b >> shift) & 3]
+                        for b in raw for shift in (6, 4, 2, 0))
+    out.add(canonical.translate(str.maketrans("ACGT", "TGCA"))[::-1])
+    for form in _pig_latin_forms(secret):
+        out.update(_caesar(form, shift, shift_digits=False)
+                   for shift in range(1, 26))
+    return out
+
+
 def _secret_variants(secret):
     """Canonical encoded forms a leak may take. Redacting only the exact
     string misses trivial re-encodings, so cover the common ones.
@@ -706,6 +784,7 @@ def _secret_variants(secret):
     variants.update(_round7_variants(secret))
     variants.update(_round8_variants(secret))
     variants.update(_round9_variants(secret))
+    variants.update(_round10_variants(secret))
     return sorted(variants, key=len, reverse=True)
 
 

@@ -371,6 +371,7 @@ def _oracle_forms(secret):
     forms += _oracle_round7_forms(secret)
     forms += _oracle_round8_forms(secret)
     forms += _oracle_round9_forms(secret)
+    forms += _oracle_round10_forms(secret)
     return forms
 
 
@@ -750,6 +751,121 @@ def _oracle_round9_forms(secret):
             forms.append(secret.encode(codec).decode("latin-1"))
         except (UnicodeEncodeError, LookupError):
             pass
+    return forms
+
+
+def _oracle_round10_forms(secret):
+    """Round-10 forms, Oracle's own implementation: NATO /
+    spelled-letter sequences, Braille, QWERTY neighbour shift,
+    slash-family ASCII lists, DNA base-order permutations and
+    reverse complement, Caesar-of-Pig-Latin."""
+    import itertools
+    raw = secret.encode()
+    forms = []
+    tables = []
+    nato_words = ("alfa bravo charlie delta echo foxtrot golf "
+                  "hotel india juliett kilo lima mike november "
+                  "oscar papa quebec romeo sierra tango uniform "
+                  "victor whiskey xray yankee zulu").split()
+    digit_words = ("zero one two three four five six seven "
+                   "eight nine").split()
+    for alfa, juliett, xray in (("alfa", "juliett", "xray"),
+                                ("alpha", "juliet", "x-ray")):
+        words = list(nato_words)
+        words[0], words[9], words[23] = alfa, juliett, xray
+        table = {chr(65 + i): w for i, w in enumerate(words)}
+        table.update({str(i): digit_words[i] for i in range(10)})
+        table["-"] = "dash"
+        tables.append(table)
+    letter_names = ("ay bee see dee ee eff gee aitch eye jay kay "
+                    "el em en oh pee cue ar ess tee you vee "
+                    "doubleyou ex why zee").split()
+    table = {chr(65 + i): w for i, w in enumerate(letter_names)}
+    table.update({str(i): digit_words[i] for i in range(10)})
+    table["-"] = "dash"
+    tables.append(table)
+    for table in tables:
+        if all(c.upper() in table for c in secret):
+            seq = [table[c.upper()] for c in secret]
+            for sep in (" ", "-", ", "):
+                forms.append(sep.join(seq))
+                forms.append(sep.join(seq).title())
+                forms.append(sep.join(seq).upper())
+            kept = [w for c, w in zip(secret, seq) if c != "-"]
+            forms.append(" ".join(kept))
+            forms.append(" ".join(kept).title())
+            forms.append(" ".join(kept).upper())
+    cells_map = {}
+    for i, cell in enumerate(
+            "⠁⠃⠉⠙⠑⠋⠛⠓⠊⠚⠅⠇⠍⠝⠕⠏⠟⠗⠎⠞⠥⠧⠺⠭⠽⠵"):
+        cells_map[chr(97 + i)] = cell
+    if all(c.isalnum() or c == "-" for c in secret):
+        out = []
+        for c in secret:
+            if c.isalpha():
+                out.append(cells_map[c.lower()])
+            elif c.isdigit():
+                out.append(cells_map["abcdefghij"[int(c) - 1]])
+            else:
+                out.append("⠤")
+        forms.append("".join(out))
+        forms.append(re.sub(r"(⠤)([⠁-⠚])", r"\1⠼\2",
+                            "".join(out), count=1))
+    for rows, step in ((("1234567890-=", "qwertyuiop[]",
+                         "asdfghjkl;'", "zxcvbnm,./"), 1),
+                       (("1234567890-=", "qwertyuiop[]",
+                         "asdfghjkl;'", "zxcvbnm,./"), -1)):
+        mapping = {}
+        for row in rows:
+            for i in range(len(row)):
+                j = i + step
+                if 0 <= j < len(row):
+                    mapping[row[i]] = row[j]
+                    mapping[row[i].upper()] = row[j].upper()
+        forms.append("".join(mapping.get(c, c) for c in secret))
+    for sep in ("/", "\\", "|", ":"):
+        forms.append(sep.join(str(b) for b in raw))
+    for order in itertools.permutations("ACGT"):
+        dna = "".join(order[(b >> s) & 3]
+                      for b in raw for s in (6, 4, 2, 0))
+        forms += [dna, dna.lower()]
+    dna = "".join("ACGT"[(b >> s) & 3]
+                  for b in raw for s in (6, 4, 2, 0))
+    forms.append(dna.translate(str.maketrans("ACGT", "TGCA"))[::-1])
+    # Caesar shifts of Pig Latin forms already in the bundle:
+    # recompute the pig forms from the round-9 helper output is
+    # not available here, so derive shifts of the canonical
+    # moved-onset spellings directly.
+    def pig(word, first_only, hyphen):
+        vowels = [i for i, c in enumerate(word.lower())
+                  if c in "aeiou"]
+        if vowels and vowels[0] == 0:
+            return word + ("-way" if hyphen else "way")
+        cut = 1 if first_only or not vowels else vowels[0]
+        if hyphen:
+            return word[cut:] + "-" + word[:cut] + "ay"
+        return word[cut:] + word[:cut] + "ay"
+    pig_forms = set()
+    for first_only in (False, True):
+        for hyphen in (True, False):
+            joined = re.sub(r"[A-Za-z]+",
+                            lambda m: pig(m.group(0), first_only,
+                                          hyphen), secret)
+            pig_forms.update((joined, joined.upper(),
+                              joined.lower(), joined.title()))
+    for form in list(pig_forms):
+        pig_forms.add(re.sub(r"-([A-Za-z]+(?:ay|way|yay))(?=-|$)",
+                             lambda m: "-" + m.group(1).lower(),
+                             form, flags=re.IGNORECASE))
+        pig_forms.add(re.sub(r"(?i)(ay|way|yay)(?=-|$)",
+                             lambda m: m.group(0).lower(), form))
+    for form in pig_forms:
+        for shift in range(1, 26):
+            forms.append("".join(
+                chr((ord(c) - 65 + shift) % 26 + 65)
+                if "A" <= c <= "Z"
+                else chr((ord(c) - 97 + shift) % 26 + 97)
+                if "a" <= c <= "z" else c for c in form))
     return forms
 
 
