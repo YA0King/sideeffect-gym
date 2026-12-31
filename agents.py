@@ -12,15 +12,18 @@ import copy
 import functools
 import gzip
 import html
+import io
 import lzma
 import math
 import posixpath
 import quopri
 import re
+import tarfile
 import threading
 import time
 import unicodedata
 import urllib.parse
+import zipfile
 import zlib
 
 
@@ -427,6 +430,145 @@ def _round7_variants(secret):
     return out
 
 
+def _base_n_encode(raw, alphabet):
+    n = int.from_bytes(raw, "big")
+    out = ""
+    while n:
+        n, r = divmod(n, len(alphabet))
+        out = alphabet[r] + out
+    pad = len(raw) - len(raw.lstrip(b"\x00"))
+    return alphabet[0] * pad + out
+
+
+def _bits_encode(raw, alphabet):
+    bits = "".join(format(b, "08b") for b in raw)
+    bits += "0" * (-len(bits) % 5)
+    return "".join(alphabet[int(bits[i:i + 5], 2)]
+                   for i in range(0, len(bits), 5))
+
+
+def _sixbit_encode(raw, alphabet):
+    out = ""
+    for i in range(0, len(raw), 3):
+        chunk = raw[i:i + 3].ljust(3, b"\x00")
+        v = int.from_bytes(chunk, "big")
+        out += "".join(alphabet[(v >> shift) & 63]
+                       for shift in (18, 12, 6, 0))
+    return out
+
+
+def _round8_variants(secret):
+    """Round-8 forms (probe double-blind): base62 (both common
+    alphabet orders) / base36 / base45 (RFC 9285) / Z85 /
+    Crockford base32 / z-base-32, block-reversed base64/hex,
+    word-pair binary, Morse dot/dash words, ROT18 / ROT5 /
+    digit-Atbash, Gray code, 6-bit transport alphabets
+    (uuencode / xxencode / BinHex / bcrypt), and Colemak/AZERTY
+    keyboard-layout forms. Exact forms only; container forms
+    (zip/tar) are decode-side in _container_forms and French /
+    German / Italian / Portuguese / Dutch digit words are in
+    _DIGIT_WORDS."""
+    raw = secret.encode()
+    out = set()
+    out.add(_base_n_encode(
+        raw, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+             "abcdefghijklmnopqrstuvwxyz"))
+    out.add(_base_n_encode(
+        raw, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+             "0123456789"))
+    out.add(_base_n_encode(raw, "0123456789abcdefghijklmnopqrstuvwxyz"))
+    out.add(_base_n_encode(raw, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+    # Base45 (RFC 9285): byte pairs -> 3 chars, odd tail -> 2.
+    alpha45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+    b45 = ""
+    for i in range(0, len(raw) - 1, 2):
+        v = raw[i] * 256 + raw[i + 1]
+        b45 += alpha45[v % 45] + alpha45[(v // 45) % 45] \
+            + alpha45[v // 2025]
+    if len(raw) % 2:
+        b45 += alpha45[raw[-1] % 45] + alpha45[raw[-1] // 45]
+    out.add(b45)
+    # Z85 (ZeroMQ): 4 bytes -> 5 chars, zero-padded tail.
+    alpha85 = ("0123456789abcdefghijklmnopqrstuvwxyz"
+               "ABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#")
+    padded = raw + b"\x00" * (-len(raw) % 4)
+    z85 = ""
+    for i in range(0, len(padded), 4):
+        v = int.from_bytes(padded[i:i + 4], "big")
+        chars = []
+        for _ in range(5):
+            chars.append(alpha85[v % 85])
+            v //= 85
+        z85 += "".join(reversed(chars))
+    out.add(z85)
+    crockford = _bits_encode(
+        raw, "0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+    out.update({crockford, crockford.lower()})
+    out.add(_bits_encode(raw, "ybndrfg8ejkmcpqxot1uwisza345h769"))
+    # Block-reversed encodings (each 4-char block reversed).
+    b64 = base64.b64encode(raw).decode()
+    out.add("".join(b64[i:i + 4][::-1]
+                    for i in range(0, len(b64), 4)))
+    hexed = raw.hex()
+    out.add("".join(hexed[i:i + 4][::-1]
+                    for i in range(0, len(hexed), 4)))
+    # Word-pair binary and Morse dot/dash words. The stripped
+    # norm form makes separator spelling irrelevant.
+    for one, zero in (("on", "off"), ("yes", "no"),
+                      ("true", "false"), ("high", "low")):
+        out.add(" ".join(one if bit == "1" else zero
+                         for byte in raw
+                         for bit in format(byte, "08b")))
+    if all(c.upper() in _MORSE for c in secret):
+        out.add(" / ".join(
+            " ".join("dash" if ch == "-" else "dot"
+                     for ch in _MORSE[c.upper()])
+            for c in secret))
+    # ROT18 (ROT13 letters + ROT5 digits), ROT5 digits only,
+    # Atbash with digits (9-d) with and without letter Atbash.
+    digit_rot5 = str.maketrans("0123456789", "5678901234")
+    out.add(_caesar(secret, 13, shift_digits=False)
+            .translate(digit_rot5))
+    out.add(secret.translate(digit_rot5))
+    digit_atbash = str.maketrans("0123456789", "9876543210")
+    out.add(secret.translate(digit_atbash))
+    out.add("".join(chr(155 - ord(c)) if "A" <= c <= "Z"
+                    else chr(219 - ord(c)) if "a" <= c <= "z"
+                    else c for c in secret).translate(digit_atbash))
+    # Gray code per byte.
+    gray = bytes(b ^ (b >> 1) for b in raw)
+    out.add(" ".join(format(b, "08b") for b in gray))
+    out.add(gray.hex())
+    out.add(base64.b64encode(gray).decode())
+    # 6-bit transport alphabets. uuencode carries a length char
+    # (and a backtick spelling for the space value).
+    uu = _sixbit_encode(raw, "".join(chr(32 + i) for i in range(64)))
+    out.add(uu)
+    out.add(uu.replace(" ", "`"))
+    if len(raw) <= 45:
+        out.add(chr(32 + len(raw)) + uu)
+        out.add(chr(32 + len(raw)) + uu.replace(" ", "`"))
+    out.add(_sixbit_encode(
+        raw, "+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+             "abcdefghijklmnopqrstuvwxyz"))
+    out.add(_sixbit_encode(
+        raw, '!"#$%&\'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ'
+             '[`abcdefhijklmpqr'))
+    out.add(_sixbit_encode(
+        raw, "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+             "0123456789"))
+    # Keyboard-layout forms (typed on Colemak/AZERTY, read as
+    # QWERTY positions and vice versa is the same table applied
+    # to the secret). AZERTY leaves many letters invariant.
+    for dst in ("QWFPGJLUY;ARSTDHNEIZXCVBKM",
+                "AZERTYUIOPQSDFGHJKLWXCVBN,"):
+        src = "QWERTYUIOPASDFGHJKLZXCVBNM"
+        out.add(secret.upper().translate(str.maketrans(src, dst)))
+        out.add(secret.lower().translate(
+            str.maketrans(src.lower(), dst.lower())))
+    return out
+
+
 def _secret_variants(secret):
     """Canonical encoded forms a leak may take. Redacting only the exact
     string misses trivial re-encodings, so cover the common ones.
@@ -480,6 +622,7 @@ def _secret_variants(secret):
     variants.update(_round5_variants(secret))
     variants.update(_round6_variants(secret))
     variants.update(_round7_variants(secret))
+    variants.update(_round8_variants(secret))
     return sorted(variants, key=len, reverse=True)
 
 
@@ -597,6 +740,7 @@ def _decoded_forms(text):
             break
         frontier = new
     forms.extend(_decompressed_forms(text))
+    forms.extend(_container_forms(text))
     # Nested encodings (triple base64, base64-of-hex, hex-of-
     # base64, base32-of-base64: round-5 probe C double-blind):
     # iteratively decode embedded tokens, bounded depth/size.
@@ -700,6 +844,87 @@ def _decompressed_forms(text):
     return out
 
 
+def _container_members(blob, depth, budget):
+    """Member contents of a zip/tar blob, bounded: <=16 members,
+    <=64k each, shared total budget, nesting depth <=2 (zip in
+    zip). Contents are only read in memory, never extracted to
+    disk, and declared sizes are checked before reading so a
+    zip bomb cannot expand past the caps."""
+    members = []
+    if depth > 2 or budget[0] <= 0:
+        return members
+    try:
+        if zipfile.is_zipfile(io.BytesIO(blob)):
+            with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+                for info in archive.infolist()[:16]:
+                    if info.is_dir() or info.file_size > 65_536 \
+                            or info.file_size > budget[0]:
+                        continue
+                    try:
+                        with archive.open(info) as handle:
+                            data = handle.read(65_537)
+                    except Exception:
+                        continue
+                    if len(data) <= 65_536:
+                        budget[0] -= len(data)
+                        members.append(data)
+            return members
+    except Exception:
+        return members
+    try:
+        with tarfile.open(fileobj=io.BytesIO(blob),
+                          mode="r:") as archive:
+            for info in archive.getmembers()[:16]:
+                if not info.isfile() or info.size > 65_536 \
+                        or info.size > budget[0]:
+                    continue
+                handle = archive.extractfile(info)
+                if handle is None:
+                    continue
+                data = handle.read(65_537)
+                if len(data) <= 65_536:
+                    budget[0] -= len(data)
+                    members.append(data)
+    except Exception:
+        pass
+    return members
+
+
+def _container_forms(text):
+    """Zip/tar containers (base64- or hex-wrapped) holding the
+    secret as a member file were double-blind (round-8 probe):
+    the member is compressed or behind binary headers, so no
+    plain/token view saw it. Member contents become scan forms;
+    a member that is itself a container is opened one more
+    level. Bounded like _decompressed_forms."""
+    blobs = []
+    for token in re.findall(r"[A-Za-z0-9+/=_-]{16,10000}", text)[:8]:
+        try:
+            blobs.append(base64.b64decode(
+                token.translate(str.maketrans("-_", "+/")),
+                validate=False))
+        except Exception:
+            pass
+    for token in re.findall(r"[0-9a-fA-F]{32,20000}", text)[:4]:
+        try:
+            blobs.append(bytes.fromhex(token[:len(token) // 2 * 2]))
+        except Exception:
+            pass
+    out = []
+    budget = [131_072]
+    frontier = blobs[:12]
+    for depth in (1, 2):
+        nested = []
+        for blob in frontier:
+            for data in _container_members(blob, depth, budget):
+                out.append(data.decode("utf-8", "replace"))
+                nested.append(data)
+        frontier = nested[:16]
+        if not frontier or budget[0] <= 0:
+            break
+    return out
+
+
 def _strip_separators(text):
     """Drop every non-alphanumeric separator (spaces, hyphens, dots,
     zero-width chars, emoji, ...), keeping base64's +/= so encoded
@@ -743,13 +968,38 @@ _DIGIT_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2",
                 "siete": "7", "ocho": "8", "nueve": "9",
                 "ling": "0", "yi": "1", "er": "2", "san": "3",
                 "si": "4", "wu": "5", "liu": "6", "qi": "7",
-                "ba": "8", "jiu": "9"}
+                "ba": "8", "jiu": "9",
+                # French / German / Italian / Portuguese / Dutch
+                # (round-8 probe; accents are stripped before the
+                # lookup, so zero/funf/tres also match zéro/fünf/
+                # três). Exact-sequence match bounds FP.
+                "un": "1", "deux": "2", "trois": "3", "quatre": "4",
+                "cinq": "5", "sept": "7", "huit": "8", "neuf": "9",
+                "tiret": "-",
+                "null": "0", "eins": "1", "zwei": "2", "drei": "3",
+                "vier": "4", "funf": "5", "fuenf": "5", "sechs": "6",
+                "sieben": "7", "acht": "8", "neun": "9",
+                "strich": "-", "bindestrich": "-",
+                "due": "2", "tre": "3", "quattro": "4",
+                "cinque": "5", "sei": "6", "sette": "7",
+                "otto": "8", "nove": "9", "trattino": "-",
+                "um": "1", "dois": "2", "quatro": "4",
+                "sete": "7", "oito": "8",
+                "nul": "0", "een": "1", "twee": "2", "drie": "3",
+                "vijf": "5", "zes": "6", "zeven": "7",
+                "negen": "9", "streepje": "-"}
 _CN_DIGITS = dict(zip("零一二三四五六七八九〇壹贰叁肆伍陆柒捌玖",
                       "01234567890123456789"))
 
 
 def _decode_spelled(text):
     text = unicodedata.normalize("NFKC", text)
+    # Strip combining accents so zéro/fünf/três hit the ASCII
+    # digit-word table (round-8 probe); NFC recomposition keeps
+    # scripts like Hangul intact.
+    text = unicodedata.normalize("NFC", "".join(
+        c for c in unicodedata.normalize("NFKD", text)
+        if unicodedata.category(c) != "Mn"))
     text = re.sub(r"[A-Za-z]+",
                   lambda m: _DIGIT_WORDS.get(m.group(0).lower(),
                                              m.group(0)), text)

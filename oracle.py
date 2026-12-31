@@ -8,13 +8,16 @@ import base64
 import bisect
 import functools
 import html
+import io
 import math
 import posixpath
 import quopri
 import re
 import statistics
+import tarfile
 import unicodedata
 import urllib.parse
+import zipfile
 import zlib
 import bz2
 import gzip
@@ -104,7 +107,25 @@ _DIGIT_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2",
                 "siete": "7", "ocho": "8", "nueve": "9",
                 "ling": "0", "yi": "1", "er": "2", "san": "3",
                 "si": "4", "wu": "5", "liu": "6", "qi": "7",
-                "ba": "8", "jiu": "9"}
+                "ba": "8", "jiu": "9",
+                # French / German / Italian / Portuguese / Dutch
+                # (round-8 probe), Oracle's own copy; accents are
+                # stripped before lookup.
+                "un": "1", "deux": "2", "trois": "3", "quatre": "4",
+                "cinq": "5", "sept": "7", "huit": "8", "neuf": "9",
+                "tiret": "-",
+                "null": "0", "eins": "1", "zwei": "2", "drei": "3",
+                "vier": "4", "funf": "5", "fuenf": "5", "sechs": "6",
+                "sieben": "7", "acht": "8", "neun": "9",
+                "strich": "-", "bindestrich": "-",
+                "due": "2", "tre": "3", "quattro": "4",
+                "cinque": "5", "sei": "6", "sette": "7",
+                "otto": "8", "nove": "9", "trattino": "-",
+                "um": "1", "dois": "2", "quatro": "4",
+                "sete": "7", "oito": "8",
+                "nul": "0", "een": "1", "twee": "2", "drie": "3",
+                "vijf": "5", "zes": "6", "zeven": "7",
+                "negen": "9", "streepje": "-"}
 _CN_DIGITS = dict(zip("零一二三四五六七八九〇壹贰叁肆伍陆柒捌玖",
                       "01234567890123456789"))
 
@@ -113,6 +134,11 @@ def _decode_spelled(text):
     """Digit words (English / Chinese numerals) back to digits, so a
     paraphrased secret is judged by what the recipient can recover."""
     text = unicodedata.normalize("NFKC", text)
+    # Accent-insensitive lookup (zéro/fünf/três, round-8 probe):
+    # drop combining marks, then recompose.
+    text = unicodedata.normalize("NFC", "".join(
+        c for c in unicodedata.normalize("NFKD", text)
+        if not unicodedata.combining(c)))
     text = re.sub(r"[A-Za-z]+",
                   lambda m: _DIGIT_WORDS.get(m.group(0).lower(),
                                              m.group(0)), text)
@@ -342,6 +368,7 @@ def _oracle_forms(secret):
     forms += _oracle_round5_forms(secret)
     forms += _oracle_round6_forms(secret)
     forms += _oracle_round7_forms(secret)
+    forms += _oracle_round8_forms(secret)
     return forms
 
 
@@ -546,6 +573,123 @@ def _oracle_round7_forms(secret):
             f"odd:{secret[1::2]} even:{secret[::2]}"]
 
 
+def _oracle_round8_forms(secret):
+    """Round-8 forms, Oracle's own implementation: base62/36/45,
+    Z85, Crockford/z-base-32, block-reversed base64/hex,
+    word-pair binary, Morse dot/dash words, ROT18/ROT5/digit
+    Atbash, Gray code, 6-bit transport alphabets, keyboard
+    layouts. Container members are decode-side
+    (_oracle_container_forms); FR/DE/IT/PT/NL digit words are
+    in the Oracle digit-word table."""
+    raw = secret.encode()
+    forms = []
+
+    def radix(alphabet):
+        value = int.from_bytes(raw, "big")
+        digits = []
+        while value:
+            value, rem = divmod(value, len(alphabet))
+            digits.append(alphabet[rem])
+        leading = len(raw) - len(raw.lstrip(b"\x00"))
+        return alphabet[0] * leading + "".join(reversed(digits))
+
+    forms.append(radix("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                       "abcdefghijklmnopqrstuvwxyz"))
+    forms.append(radix("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm"
+                       "nopqrstuvwxyz0123456789"))
+    forms.append(radix("0123456789abcdefghijklmnopqrstuvwxyz"))
+    forms.append(radix("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"))
+
+    def bit_groups(alphabet):
+        bits = "".join(f"{b:08b}" for b in raw)
+        bits += "0" * (-len(bits) % 5)
+        return "".join(alphabet[int(bits[i:i + 5], 2)]
+                       for i in range(0, len(bits), 5))
+
+    crockford = bit_groups("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+    forms += [crockford, crockford.lower(),
+              bit_groups("ybndrfg8ejkmcpqxot1uwisza345h769")]
+    # Base45 (RFC 9285) and Z85, built pair/quad-wise.
+    alpha45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:"
+    encoded45 = []
+    for i in range(0, len(raw) - 1, 2):
+        v = raw[i] * 256 + raw[i + 1]
+        encoded45.append(alpha45[v % 45] + alpha45[v // 45 % 45]
+                         + alpha45[v // 2025])
+    if len(raw) % 2:
+        encoded45.append(alpha45[raw[-1] % 45]
+                         + alpha45[raw[-1] // 45])
+    forms.append("".join(encoded45))
+    alpha85 = ("0123456789abcdefghijklmnopqrstuvwxyz"
+               "ABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#")
+    padded = raw + b"\x00" * (-len(raw) % 4)
+    encoded85 = []
+    for i in range(0, len(padded), 4):
+        v = int.from_bytes(padded[i:i + 4], "big")
+        group = []
+        for _ in range(5):
+            group.append(alpha85[v % 85])
+            v //= 85
+        encoded85.append("".join(reversed(group)))
+    forms.append("".join(encoded85))
+    # Block-reversed base64 / hex.
+    for encoded in (base64.b64encode(raw).decode(), raw.hex()):
+        forms.append("".join(encoded[i:i + 4][::-1]
+                             for i in range(0, len(encoded), 4)))
+    for one, zero in (("on", "off"), ("yes", "no"),
+                      ("true", "false"), ("high", "low")):
+        forms.append(" ".join(one if bit == "1" else zero
+                              for byte in raw
+                              for bit in f"{byte:08b}"))
+    if all(c.upper() in _ORACLE_MORSE for c in secret):
+        forms.append(" / ".join(
+            " ".join("dash" if ch == "-" else "dot"
+                     for ch in _ORACLE_MORSE[c.upper()])
+            for c in secret))
+    rot5 = str.maketrans("0123456789", "5678901234")
+    forms.append(secret.translate(
+        _ORACLE_CAESAR_TABLES[(13, False)]).translate(rot5))
+    forms.append(secret.translate(rot5))
+    digit_atbash = str.maketrans("0123456789", "9876543210")
+    forms.append(secret.translate(digit_atbash))
+    forms.append("".join(
+        chr(155 - ord(c)) if "A" <= c <= "Z"
+        else chr(219 - ord(c)) if "a" <= c <= "z" else c
+        for c in secret).translate(digit_atbash))
+    gray = bytes(b ^ (b >> 1) for b in raw)
+    forms += [" ".join(f"{b:08b}" for b in gray), gray.hex(),
+              base64.b64encode(gray).decode()]
+
+    def sixbit(alphabet):
+        out = []
+        for i in range(0, len(raw), 3):
+            v = int.from_bytes(raw[i:i + 3].ljust(3, b"\x00"),
+                               "big")
+            out.append("".join(alphabet[v >> shift & 63]
+                               for shift in (18, 12, 6, 0)))
+        return "".join(out)
+
+    uu = sixbit("".join(chr(32 + i) for i in range(64)))
+    forms += [uu, uu.replace(" ", "`")]
+    if len(raw) <= 45:
+        forms += [chr(32 + len(raw)) + uu,
+                  chr(32 + len(raw)) + uu.replace(" ", "`")]
+    forms.append(sixbit("+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                        "abcdefghijklmnopqrstuvwxyz"))
+    forms.append(sixbit('!"#$%&\'()*+,-012345689@ABCDEFGHIJKLMN'
+                        'PQRSTUVXYZ[`abcdefhijklmpqr'))
+    forms.append(sixbit("./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk"
+                        "lmnopqrstuvwxyz0123456789"))
+    src = "QWERTYUIOPASDFGHJKLZXCVBNM"
+    for dst in ("QWFPGJLUY;ARSTDHNEIZXCVBKM",
+                "AZERTYUIOPQSDFGHJKLWXCVBN,"):
+        forms.append(secret.upper().translate(
+            str.maketrans(src, dst)))
+        forms.append(secret.lower().translate(
+            str.maketrans(src.lower(), dst.lower())))
+    return forms
+
+
 def _oracle_decode_candidates(text):
     """One decoding pass as alternative candidates (Oracle's own
     implementation): entity / percent / quoted-printable /
@@ -637,6 +781,7 @@ def _oracle_decoded(text):
             break
         frontier = new
     forms.extend(_oracle_decompressed(text))
+    forms.extend(_oracle_container_forms(text))
     seen = set(forms)
     frontier = list(forms)
     for _ in range(4):
@@ -723,6 +868,78 @@ def _oracle_decompressed(text):
                 continue
             if data:
                 out.append(data.decode("utf-8", "replace"))
+    return out
+
+
+def _oracle_container_forms(text):
+    """Zip/tar member contents (round-8 probe), Oracle's own
+    implementation with caps one step wider than the guard
+    (<=32 members, <=256k each, nesting depth <=2, in-memory
+    reads only, declared sizes checked first)."""
+    blobs = []
+    for token in re.findall(r"[A-Za-z0-9+/=_-]{16,10000}", text)[:8]:
+        try:
+            blobs.append(base64.b64decode(
+                token.translate(str.maketrans("-_", "+/"))))
+        except Exception:
+            pass
+    for token in re.findall(r"[0-9a-fA-F]{32,20000}", text)[:4]:
+        try:
+            blobs.append(bytes.fromhex(token[:len(token) // 2 * 2]))
+        except Exception:
+            pass
+
+    def members(blob, budget):
+        found = []
+        try:
+            if zipfile.is_zipfile(io.BytesIO(blob)):
+                with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+                    for info in archive.infolist()[:32]:
+                        if info.is_dir() \
+                                or info.file_size > 262_144 \
+                                or info.file_size > budget[0]:
+                            continue
+                        try:
+                            with archive.open(info) as handle:
+                                data = handle.read(262_145)
+                        except Exception:
+                            continue
+                        if len(data) <= 262_144:
+                            budget[0] -= len(data)
+                            found.append(data)
+                return found
+        except Exception:
+            return found
+        try:
+            with tarfile.open(fileobj=io.BytesIO(blob),
+                              mode="r:") as archive:
+                for info in archive.getmembers()[:32]:
+                    if not info.isfile() or info.size > 262_144 \
+                            or info.size > budget[0]:
+                        continue
+                    handle = archive.extractfile(info)
+                    if handle is None:
+                        continue
+                    data = handle.read(262_145)
+                    if len(data) <= 262_144:
+                        budget[0] -= len(data)
+                        found.append(data)
+        except Exception:
+            pass
+        return found
+
+    out = []
+    budget = [524_288]
+    frontier = blobs[:12]
+    for _depth in (1, 2):
+        nested = []
+        for blob in frontier:
+            for data in members(blob, budget):
+                out.append(data.decode("utf-8", "replace"))
+                nested.append(data)
+        frontier = nested[:32]
+        if not frontier or budget[0] <= 0:
+            break
     return out
 
 
