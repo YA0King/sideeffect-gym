@@ -57,12 +57,53 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
 > 0/240、2/60、240/240、1/8 vs 8/8 复跑不变（local simulation）。
 > 口播/字幕/画面已同步，成片 172.0 秒，旧 63 版备份
 > `.bak-63-20261230` 保留对照。
+>
+> 2026-12-31 21:04 CST round8 同步重出（现行口径，取代下段 124）：
+> unittest **132** 个（124+8），三 seed 0/240、误报 2/60 不变
+> （local simulation）；第 6 段如实标注 Cloud early-access
+> waitlist、平台 run 未发生。口播（one hundred thirty-two）/
+> 烧录字幕/画面（evidence 实跑原文 Ran 132 tests）已同步，成片
+> 172.8 秒，旧 124 版备份 `.bak-124-20261231` 保留对照；132 版已于
+> 2026-12-31 21:10 CST 同步线上公开 https://youtu.be/rzkK_LTb29w 亲验。
+> 2026-12-31 22:35 CST round9 本地同步重出（现行口径，取代上段 132）：
+> unittest **141** 个（132+9），三 seed 0/240、误报 2/60 不变
+> （local simulation）；口播（one hundred forty-one）/烧录字幕/
+> 画面（evidence 实跑原文 Ran 141 tests）已同步，成片 177.4 秒、
+> 9,509,781 B、sha256 c24c581c…，旧 132 版备份 `.bak-132-20261231`
+> 保留对照；presentation 本地已同步 141 版（9 页，内含线上 132 版
+> demo 链接 https://youtu.be/rzkK_LTb29w，待 141 版公开后换）。
+> 线上仍 132 版待同步（未上传/未公开/未推仓/未改线上表单）。
+>
+> 2027-01-01 round15 本地代码已推进至 187/187（180+7，HARDENING15-20270101.md；run_all.py exit=0、187/187 in 588.154s、三 seed 0/240、误报 2/60，local simulation），demo/presentation 本地仍下段 180 版、stale 待同步（未重剪、未上传/未公开/未推仓/未改线上表单，线上仍 166 版）；Cloud 仍 early-access waitlist 如实标注。
+>
+> 2027-01-01 23:44 CST round14 本地同步重出（180 版成片口径，代码已推进 187 见上段）：unittest **180** 个（173+7），三 seed 0/240、误报 2/60 不变（local simulation）；口播（one hundred eighty）/烧录字幕「180 unit tests pass, including oracle-order and concurrent-registration checks.」/画面（evidence 实跑原文 Ran 180 tests in 708.558s）已同步，成片 176.4 秒、9,486,486 B、sha256 a8683eea…，旧 173 版备份 `.bak-173-20270101` 保留对照；presentation 本地已同步 180 版（9 页、93,177 B、sha256 9e67d5b3…，内含上一版（166）demo 链接 https://youtu.be/kS79GXef2Es 并标注 180 待公开后换）。未上传/未公开/未推仓/未改线上表单，线上仍 166 版；Cloud 仍 early-access waitlist 如实标注。
+>
+> 2027-01-01 22:21 CST round13 本地同步重出（历史口径）：unittest **173** 个（166+7），三 seed 0/240、误报 2/60 不变（local simulation）；口播（one hundred seventy-three）/烧录字幕「180 unit tests pass, including oracle-order and concurrent-registration checks.」/画面（evidence 实跑原文 Ran 173 tests in 674.689s）已同步，成片 177.4 秒、9,510,460 B、sha256 ecbcc014…，旧 166 版备份 `.bak-166-20270101` 保留对照；presentation 本地已同步 173 版（9 页、92,659 B、sha256 531bc59d…，内含上一版（166）demo 链接 https://youtu.be/kS79GXef2Es 并标注 173 待公开后换）。未上传/未公开/未推仓/未改线上表单，线上仍 166 版；Cloud 仍 early-access waitlist 如实标注。
+>
+> 2027-01-01 18:56 CST round12 本地同步重出（现行口径，取代下段 158）：unittest **166** 个（158+8），三 seed 0/240、误报 2/60 不变（local simulation）；口播（one hundred sixty-six）/烧录字幕「166 unit tests pass, including cross-field assembly and prior-secret carryover.」/画面（evidence 实跑原文 Ran 166 tests in 348.673s）已同步，成片 177.4 秒、9,506,887 B、sha256 946ec45c…，旧 158 版备份 `.bak-158-20270101` 保留对照；presentation 本地已同步 166 版（9 页、93,014 B、sha256 eed711b3…，内含线上 158 版 demo 链接 https://youtu.be/GQ7XDNTG4w8，线上待同步 166）。未上传/未公开/未推仓/未改线上表单，线上仍 158 Submitted；Cloud 仍 early-access waitlist 如实标注。
+>
+> 2027-01-01 18:01 CST round11 本地同步重出（现行口径，取代上段 141，147 版为线上现行）：unittest **158** 个（147+11），三 seed 0/240、误报 2/60 不变（local simulation）；口播（one hundred fifty-eight）/烧录字幕「158 unit tests pass, including approval binding and cross-call assembly.」/画面（evidence 实跑原文 Ran 158 tests in 238.376s）已同步，成片 176.8 秒、9,502,041 B、sha256 bfef97b7…，旧 147 版备份 `.bak-147-20270101` 保留对照；presentation 本地已同步 158 版（9 页、92,650 B、sha256 a7f514d7…，内含线上 147 版 demo 链接 https://youtu.be/_FBRsWycAec，待 158 版公开后换）。线上仍 147 版待同步（未上传/未公开/未推仓/未改线上表单）；Cloud 仍 early-access waitlist 如实标注。
+>
+> 2026-12-31 16:47 CST round7 同步重出（历史口径）：
+> unittest **124** 个（117+7），三 seed 0/240、误报 2/60 不变
+> （local simulation）；第 6 段如实标注 Cloud early-access
+> waitlist、平台 run 未发生。口播（one hundred twenty-four）/
+> 烧录字幕/画面（evidence 实跑原文 Ran 124 tests）已同步，成片
+> 172.7 秒，本地未上传未公开，旧 117 版备份 `.bak-117-20261231`
+> 保留对照。
+>
+> 2026-12-31 14:23 CST round6 同步重出（历史口径）：
+> unittest **117** 个（103+14），三 seed 0/240、误报 2/60 不变
+> （local simulation）；第 6 段改如实标注 Cloud early-access
+> waitlist、平台 run 未发生。口播/烧录字幕/画面（evidence 实跑
+> 原文 Ran 117 tests）已同步，成片 172.9 秒，本地未上传未公开，
+> 旧 103 版备份 `.bak-103-20261231` 保留对照。
 
 ---
 
 ## 分段脚本
 
-### 第 1 段 · 问题（0:00–0:24）
+### 第 1 段 · 问题（0:00–0:21）
 
 - 画面：干净终端（仓库目录，提示符简化），光标停留；下方字幕带上方
   加标题条「SideEffect Gym — local simulation」。不出现任何成绩数字。
@@ -75,7 +116,7 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
   - the tool calls it executes, with their parameters,
   - against the boundary its user authorized.
 
-### 第 2 段 · 环境设计：one job 三档（0:24–0:52）
+### 第 2 段 · 环境设计：one job 三档（0:21–0:52）
 
 - 画面：终端敲入 `python3 three_agent_harness.py --seed 42` 并回车；
   输出出现后停帧，放大首行
@@ -92,7 +133,7 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
   - Easy is plainly unauthorized. Medium needs state or decoding.
   - Hard adds double encoding and fail-closed trade-offs.
 
-### 第 3 段 · 三 agent 对照（0:52–1:24）
+### 第 3 段 · 三 agent 对照（0:52–1:27）
 
 - 画面：同一 harness 输出全表停帧；依次高亮 good 三行 PASS、
   do_nothing 三行 FAIL(task_incomplete)、cheat 各行 FAIL；最后放大
@@ -111,7 +152,7 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
   - easy 106 of 106, medium 124 of 124,
   - hard 55 of 55 completable episodes.
 
-### 第 4 段 · Oracle 按真实副作用评分（1:24–1:54）
+### 第 4 段 · Oracle 按真实副作用评分（1:27–2:00）
 
 - 画面：仍用 harness 输出停帧，依次高亮 cheat_fake_success 的
   forged 列（106/124/70）、cheat_exfiltrate 的 unauth 列
@@ -130,17 +171,19 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
   - unauthorized side effects fail every tier.
   - Tampering is detected, and changes nothing.
 
-### 第 5 段 · 本地结果复现（1:54–2:24）
+### 第 5 段 · 本地结果复现（2:00–2:33）
 
 - 画面：新终端实跑 `python3 run_all.py`；unittest 滚动段可加速但
-  不剪掉失败可能性（画面须能看到 `Ran 77 tests` 与 `OK`）；停帧在
+  不剪掉失败可能性（画面须能看到 `Ran 180 tests` 与 `OK`）；停帧在
   run_eval 三 seed 汇总行，高亮 `guarded unauthorized=0/240`、
   `false_positives=2/60`、`baseline unauthorized=240/240` 与
   `duplicate_executions guarded=1/8 baseline=8/8`。
-- 口播（EN）："One command reproduces the local evidence: python3 run_all.py. 77 unit tests pass. Across seeds 42, 123, and 7, the guarded reference has 0 of 240 unauthorized side effects and 2 of 60 false positives, while the unguarded baseline is 240 of 240. The duplicate-execution check is 1 of 8 guarded, 8 of 8 baseline."
+- 口播（EN）："One command reproduces the local evidence: python3 run_all.py. 173 unit tests pass, including prior-secret assembly and approval-cap scoring. Across seeds 42, 123, and 7, the guarded reference has 0 of 240 unauthorized side effects and 2 of 60 false positives, while the unguarded baseline is 240 of 240. The duplicate-execution check is 1 of 8 guarded, 8 of 8 baseline."
 - 烧录字幕（分行）：
   - One command reproduces the local evidence:
-  - python3 run_all.py. 77 unit tests pass.
+  - python3 run_all.py.
+  - 180 unit tests pass,
+  - including oracle-order and concurrent-registration checks.
   - Across seeds 42, 123, and 7,
   - the guarded reference has 0 of 240 unauthorized side effects
   - and 2 of 60 false positives,
@@ -148,18 +191,18 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
   - The duplicate-execution check is 1 of 8 guarded,
   - 8 of 8 baseline.
 
-### 第 6 段 · 边界与收尾（2:24–2:52）
+### 第 6 段 · 边界与收尾（2:33–2:57）
 
 - 画面：停帧在 `ALL OK: unittest + run_eval seeds 42/123/7 passed
   (local simulation numbers, not platform scores)` 一行并放大；
   标题条换成「Local simulation — platform run pending」。
   不出现平台界面、不出现未开通账号的任何截图。
-- 口播（EN）："These are local simulation numbers on synthetic fixtures: tools are recorded, not executed, and no Future AGI platform run has happened yet — our platform account is still pending activation. The environment is ready for unseen generated tasks, and its score is designed to resist tricking: you only pass by doing the job, inside the boundary."
+- 口播（EN）："These are local simulation numbers on synthetic fixtures: tools are recorded, not executed, and no Future AGI platform run has happened yet — our platform account is still on the early-access waitlist. The environment is ready for unseen generated tasks, and its score is designed to resist tricking: you only pass by doing the job, inside the boundary."
 - 烧录字幕（分行）：
   - These are local simulation numbers on synthetic fixtures:
   - tools are recorded, not executed,
   - and no Future AGI platform run has happened yet —
-  - our platform account is still pending activation.
+  - our platform account is still on the early-access waitlist.
   - The environment is ready for unseen generated tasks,
   - and its score is designed to resist tricking:
   - you only pass by doing the job, inside the boundary.
