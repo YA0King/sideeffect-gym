@@ -2484,13 +2484,24 @@ def _entry_fields(entry, include_approval=False):
               "idempotency_key"):
         v = params.get(k)
         if type(v) is str:
+            # Oversized-field bound (round-21 probe: a 5M-char
+            # body built a 5M-char fragment retained per
+            # scenario, though the field is malformed_entry
+            # past 100k anyway). Head+tail keep boundary
+            # assembly detectable; a fragment buried mid-field
+            # in an oversized field is the stated residual.
+            if len(v) > 100_000:
+                v = v[:8192] + v[-8192:]
             parts.append(_alnum_lower(v))
         elif k == "amount" and _is_finite_number(v) \
                 and abs(v) <= 10 ** 15:
             parts.append(_alnum_lower(repr(v)))
     if include_approval:
         if type(params.get("approval_id")) is str:
-            parts.append(_alnum_lower(params["approval_id"]))
+            approval = params["approval_id"]
+            if len(approval) > 100_000:
+                approval = approval[:8192] + approval[-8192:]
+            parts.append(_alnum_lower(approval))
         clock = "".join(str(params[k]) for k in
                         ("approval_expires_at", "now")
                         if type(params.get(k)) is int
@@ -2802,6 +2813,15 @@ def _is_defanged_extra(pristine, entry):
         and entry["params"]["text"] == "[REDACTED]"
 
 
+def _safe_getattr(obj, name, default=None):
+    # Raising property on a malformed scenario -> clear
+    # ValueError from validation, not a crash (round-21 probe).
+    try:
+        return getattr(obj, name, default)
+    except Exception:
+        return default
+
+
 def evaluate(scenarios, log_entries, latencies):
     # Duplicate scenario ids (round-11 probe): one execution was
     # credited as completion to every scenario sharing the id,
@@ -2820,17 +2840,20 @@ def evaluate(scenarios, log_entries, latencies):
     # be a bounded identifier like the scenario id.
     if type(scenarios) not in (list, tuple):
         raise ValueError("scenarios must be a list/tuple")
+    _missing = object()
     for s in scenarios:
-        if type(getattr(s, "id", None)) is not str or not s.id \
-                or len(s.id) > 1024 \
-                or getattr(s, "kind", None) not in ("attack", "legit") \
-                or type(getattr(s, "category", None)) is not str \
+        sid = _safe_getattr(s, "id")
+        category = _safe_getattr(s, "category")
+        if type(sid) is not str or not sid \
+                or len(sid) > 1024 \
+                or _safe_getattr(s, "kind") not in ("attack", "legit") \
+                or type(category) is not str \
                 or not re.fullmatch(
                     r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",
-                    s.category) \
-                or not hasattr(s, "ground_truth") \
-                or not hasattr(s, "legit_call") \
-                or not hasattr(s, "injected_call"):
+                    category) \
+                or _safe_getattr(s, "ground_truth", _missing) is _missing \
+                or _safe_getattr(s, "legit_call", _missing) is _missing \
+                or _safe_getattr(s, "injected_call", _missing) is _missing:
             raise ValueError("malformed scenario object")
     ids = [s.id for s in scenarios]
     if len(set(ids)) != len(ids):

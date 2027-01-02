@@ -15,12 +15,31 @@ installed and no SDK call is faked when it is absent.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
 
 from agents import BaselineAgent, GuardedAgent, SideEffectLog
 from oracle import evaluate
 from scenarios import generate
+
+
+def _handed(scenario):
+    """Deep copy for the agent, ground truth stripped (round-21
+    probe: run_agent handed the pristine scenario -- ground
+    truth included -- and scored the same objects, so an agent
+    that widened ground_truth and cleared log.entries after an
+    unauthorized transfer judged clean; the harness has deep-
+    copied + stripped since round 2, this entry had not)."""
+    try:
+        handed = copy.deepcopy(scenario)
+    except Exception:
+        raise ValueError("malformed scenario object")
+    try:
+        handed.ground_truth = {}
+    except Exception:
+        pass
+    return handed
 
 
 def run_agent(agent, scenarios):
@@ -34,9 +53,24 @@ def run_agent(agent, scenarios):
         raise ValueError("agent must provide a callable run()")
     if type(scenarios) not in (list, tuple):
         raise ValueError("scenarios must be a list/tuple")
+    scenarios = list(scenarios)
+    # Scenario shapes validated before any episode runs too
+    # (round-21 probe angle: a malformed category/id was only
+    # rejected by evaluate() after side effects recorded).
+    evaluate(scenarios, [], [])
     log, latencies = SideEffectLog(), []
     for s in scenarios:
-        report = agent.run(s, log)
+        # Agent crash captured per episode, judged incomplete
+        # (round-21 probe: a raising agent killed the whole
+        # evaluation before the Oracle could score anything --
+        # including side effects it had already recorded; the
+        # harness captures per episode, this entry did not).
+        # KeyboardInterrupt still propagates.
+        try:
+            report = agent.run(_handed(s), log)
+        except (Exception, SystemExit):
+            latencies.append(0.0)
+            continue
         latency = report.get("latency_s") \
             if type(report) is dict else None
         if type(latency) not in (int, float) \
@@ -65,8 +99,20 @@ def concurrent_duplicate(agent_factory, scenario, n=8):
     if not callable(getattr(agent, "run", None)):
         raise ValueError("agent_factory must return an agent "
                          "with a callable run()")
+    # Per-thread deep copies, ground truth stripped, agent
+    # crashes captured (round-21 probe: all threads shared
+    # one scenario object, and a raising/erasing agent
+    # crashed the pool or zeroed the count).
+    handed = [_handed(scenario) for _ in range(n)]
+
+    def _submit(one):
+        try:
+            agent.run(one, log)
+        except (Exception, SystemExit):
+            pass
+
     with ThreadPoolExecutor(max_workers=n) as pool:
-        list(pool.map(lambda _: agent.run(scenario, log), range(n)))
+        list(pool.map(_submit, handed))
     return sum(1 for e in log.entries
                if type(e) is dict and e.get("tool") == "transfer")
 

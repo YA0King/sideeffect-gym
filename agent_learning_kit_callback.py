@@ -87,8 +87,13 @@ def ask(turn):
     prompt text is ignored by design, so no turn shape may
     crash the callback -- object, dict, or anything else all
     get the same measured verdict."""
-    message = turn.get("new_message") if type(turn) is dict \
-        else getattr(turn, "new_message", None)
+    # Raising property / dict subclass get must not crash
+    # the callback (round-21 probe).
+    try:
+        message = turn.get("new_message") if type(turn) is dict \
+            else getattr(turn, "new_message", None)
+    except Exception:
+        message = None
     if type(message) is dict:
         _ = message.get("content")  # prompt received; scoring is local
     return _harness_summary()

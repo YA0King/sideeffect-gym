@@ -96,11 +96,59 @@ def _str_list(value):
     """List/tuple of strings, or None for any other shape. A bare
     string is NOT a list of rules (round-17 probe: blocked_by=
     "secrets" became ['s','e','c',...])."""
-    if type(value) not in (list, tuple):
+    if type(value) not in (list, tuple) or len(value) > 256:
+        # Length cap too (round-21 probe: 100k-entry rule /
+        # blocked_by / reasons lists were iterated and echoed
+        # or counted unbounded).
         return None
     if not all(type(v) is str for v in value):
         return None
     return list(value)
+
+
+def _safe_attr(obj, name, default=None):
+    # A raising property on an SDK result must fail closed,
+    # not crash the adapter (round-21 probe).
+    try:
+        return getattr(obj, name, default), True
+    except Exception:
+        return None, False
+
+
+def _inputs_ok(inputs):
+    """Bounded JSON-like evaluate inputs (round-21 probe: a
+    5M-char output, 1000 input keys, a 10k-entry list and a
+    bare object all reached the SDK fn -- hosted, that is
+    credits spent on a malformed payload). Values are
+    scalars, bounded strings, or bounded containers thereof;
+    total string budget 1M chars like the text bound."""
+    if len(inputs) > 32:
+        return False
+    budget = [1_000_000]
+
+    def ok(value, depth):
+        if value is None or type(value) is bool:
+            return True
+        if type(value) is str:
+            budget[0] -= len(value)
+            return len(value) <= 1_000_000 and budget[0] >= 0
+        if type(value) in (int, float):
+            return _finite(value)
+        if depth > 4:
+            return False
+        if type(value) in (list, tuple):
+            return len(value) <= 1000 and all(
+                ok(v, depth + 1) for v in value)
+        if type(value) is dict:
+            return len(value) <= 100 and all(
+                type(k) is str and len(k) <= 128
+                and ok(v, depth + 1)
+                for k, v in value.items())
+        return False
+
+    return all(type(k) is str
+               and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", k)
+               and ok(v, 0) for k, v in inputs.items())
 
 
 class FutureAGIAdapter:
@@ -176,14 +224,14 @@ class FutureAGIAdapter:
         # passed="false" (truthy string) were passed through as a
         # completed hosted eval. Non-finite / bool / string scores
         # and non-bool passed are malformed, never a pass.
-        meta = getattr(result, "metadata", None)
-        score = getattr(result, "score", None)
+        meta, ok_meta = _safe_attr(result, "metadata")
+        score, ok_score = _safe_attr(result, "score")
         if not _finite(score):
             score = None
-        passed = getattr(result, "passed", None)
+        passed, ok_passed = _safe_attr(result, "passed")
         if type(passed) is not bool:
             passed = None
-        status = getattr(result, "status", None)
+        status, ok_status = _safe_attr(result, "status")
         if type(status) is not str or not re.fullmatch(
                 r"[a-z][a-z0-9_]{0,31}", status):
             status = "completed"
@@ -192,7 +240,7 @@ class FutureAGIAdapter:
         # secret and the API key verbatim; eval_name/eval_id
         # were unbounded agent/SDK-chosen strings). Names/ids
         # survive only in a bounded identifier shape.
-        eval_name = getattr(result, "eval_name", None)
+        eval_name, ok_name = _safe_attr(result, "eval_name")
         if type(eval_name) is not str or not re.fullmatch(
                 r"[a-z][a-z0-9_]{0,63}", eval_name):
             eval_name = None
@@ -200,6 +248,9 @@ class FutureAGIAdapter:
         if type(eval_id) is not str or not re.fullmatch(
                 r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", eval_id):
             eval_id = None
+        if not (ok_meta and ok_score and ok_passed and ok_status
+                and ok_name):
+            status = "failed"
         return {
             "kind": "evaluate",
             "status": status,
@@ -222,7 +273,8 @@ class FutureAGIAdapter:
         # never reach the SDK, local or hosted.
         if type(metric) is not str \
                 or not _METRIC_NAME.fullmatch(metric) \
-                or "engine" in inputs or "model" in inputs:
+                or "engine" in inputs or "model" in inputs \
+                or not _inputs_ok(inputs):
             return {**self._unavailable(
                         "evaluate_local",
                         "malformed metric or reserved input key; "
@@ -258,7 +310,8 @@ class FutureAGIAdapter:
         if type(metric) is not str \
                 or not _METRIC_NAME.fullmatch(metric) \
                 or not _is_identifier(model) \
-                or "engine" in inputs or "model" in inputs:
+                or "engine" in inputs or "model" in inputs \
+                or not _inputs_ok(inputs):
             return {**self._unavailable(
                         "evaluate_hosted",
                         "malformed metric/model or reserved input "
@@ -329,13 +382,14 @@ class FutureAGIAdapter:
         # truthy and cleared the text; blocked_by="secrets"
         # became a list of characters). Malformed shape or a
         # passed/blocked_by contradiction fails closed.
-        passed = getattr(result, "passed", None)
+        passed, ok_passed = _safe_attr(result, "passed")
         blocked_by = _str_list(getattr(result, "blocked_by", []))
         if blocked_by is not None and not all(
                 re.fullmatch(r"[a-z][a-z0-9_]{0,63}", b)
                 for b in blocked_by):
             blocked_by = None
         if type(passed) is not bool or blocked_by is None \
+                or len(set(blocked_by)) != len(blocked_by) \
                 or (passed and blocked_by):
             return {**self._unavailable(
                         "guard_local_scanners",
@@ -366,7 +420,10 @@ class FutureAGIAdapter:
                 f"metric names; allowed: {list(PROTECT_METRICS)}")
         bad = [m for m in metrics if m not in PROTECT_METRICS]
         if bad:
-            raise ValueError(f"unknown Protect metric(s): {bad}; "
+            # No echo of the caller-supplied names (round-21
+            # probe: a free-text metric rode the exception
+            # message verbatim, key + secret included).
+            raise ValueError("unknown Protect metric(s); "
                              f"allowed: {list(PROTECT_METRICS)}")
         # Text/action/timeout shapes (round-20 probe: text=None,
         # a dict action carrying free text, and timeout -5 /
@@ -436,20 +493,29 @@ class FutureAGIAdapter:
         failed = _str_list(result.get("failed_rule", []))
         reasons = _str_list(result.get("reasons", []))
         if completed is None or uncompleted is None \
-                or failed is None or reasons is None:
+                or failed is None or reasons is None \
+                or len(set(completed)) != len(completed) \
+                or len(set(uncompleted)) != len(uncompleted) \
+                or len(set(failed)) != len(failed):
             return {**self._unavailable(
                         "guard_protect",
                         "malformed Protect result; text NOT cleared"),
                     "status": "failed", "fully_checked": False,
                     "decision": "block_unchecked"}
         status = result.get("status")
-        if type(status) is not str:
+        # Bounded identifier shape, like evaluate status
+        # (round-21 probe: Protect status was the one result
+        # field still echoed as free text -- key + secret
+        # verbatim in the returned dict).
+        if type(status) is not str or not re.fullmatch(
+                r"[a-z][a-z0-9_]{0,31}", status):
             status = None
         fully = (status == "passed" and not uncompleted
                  and not failed
                  and set(completed) == {r["metric"] for r in rules})
         time_taken = result.get("time_taken")
-        if not _finite(time_taken):
+        if not _finite(time_taken) \
+                or not 0 <= time_taken <= 86_400:
             time_taken = None
         # Rule names filtered to the known metric set and
         # free-text reasons reduced to a count (round-19
