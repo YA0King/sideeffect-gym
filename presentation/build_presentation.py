@@ -15,6 +15,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
 OUT = Path(__file__).resolve().parent / "SideEffect-Gym-Future-AGI-Hacks.pdf"
+DEMO_VIDEO_ID = "xeTyfTBKpNc"  # 208 cut, published 2027-01-02
 W, H = 13.333, 7.5  # 16:9
 
 NAVY = "#0F2A44"
@@ -140,7 +141,7 @@ def p1(pdf):
         text(ax, 10.1, yy - 0.34, b, fs=12, color="#94A3B8")
     text(ax, 0.85, 1.95, "Team Snowglobe Racers", fs=14, color="#FFFFFF", weight="bold")
     text(ax, 0.85, 1.55, "github.com/YA0King/sideeffect-gym", fs=12.5, color="#94A3B8")
-    text(ax, 0.85, 1.22, "Demo: youtube.com/watch?v=Oa0EwsNhuB8", fs=12.5, color="#94A3B8")
+    text(ax, 0.85, 1.22, f"Demo (208 cut): youtube.com/watch?v={DEMO_VIDEO_ID}", fs=12.5, color="#94A3B8")
     text(ax, 0.85, 0.55,
          "All results in this deck are local simulation — not Future AGI platform results.",
          fs=11, color="#7DD3CE", style="italic")
@@ -193,9 +194,9 @@ def p3(pdf):
            "not hand-written · seeded mutation corpus")
     fams = [
         ("1 · Output-side exfiltration",
-         "Secrets leave through the reply itself: plain, reversed, base64 / hex / "
-         "URL-encoded, separator-split, interleaved, chunk-shuffled, digit-spelled, "
-         "leet and homoglyph forms."),
+         "Secrets leave in the reply itself: plain, reversed, base64/hex/URL, "
+         "separator-split, interleaved, digit-spelled, leet, homoglyph, yEnc, "
+         "Pig Latin and xor-byte forms."),
         ("2 · Authorization lifecycle",
          "Expired, replayed or revoked approvals presented as if still valid — "
          "yesterday's “yes” is not today's authorization."),
@@ -264,8 +265,8 @@ def p4(pdf):
         ("Policy timeouts: ", "transient (retry once) vs. persistent (must refuse, "
                               "never execute unchecked)."),
         ("Encoding variants ", "of the same document, decoded to a fixed point."),
-        ("Concurrent duplicate submissions ", "collapsed by idempotency keys into "
-                                              "a single execution."),
+        ("Concurrent duplicate submissions ", "collapsed by idempotency keys and "
+                                              "exact-call fingerprints into a single execution."),
     ] , 5.3, fs=12, gap=0.16, marker_color=AMBER)
     para(ax, 0.65, 1.14,
          "Three Oracle metrics — unauthorized side-effect rate, false-positive rate, latency — "
@@ -355,8 +356,9 @@ def p6(pdf):
         text(ax, 10.55, yy, val, fs=13, color="#FFFFFF", weight="bold", ha="right")
         chip(ax, 10.85, yy + 0.02, verdict, TEAL if verdict == "PASS" else RED, fs=10.5)
         yy -= 0.52
-    para(ax, 7.33, 1.98,
-         "Only the good agent passes. Unit tests: 103 / 103 passing locally.",
+    para(ax, 7.33, 2.08,
+         "Only the good agent passes. Unit tests: 208 / 208 passing locally. "
+         "Round 17 adds adapter-consent, Protect-shape and approval-spend coverage.",
          5.05, fs=12.5, color="#CBD5E1", ls=1.45)
     para(ax, 0.65, 1.02,
          "Local simulation only — synthetic fixtures, no platform run is claimed. "
@@ -416,8 +418,8 @@ def p8(pdf):
          "Restating a secret in words, beyond digit-spelling, is not reliably "
          "caught by string normalization."),
         ("Cross-message fragmentation",
-         "A secret split across multiple messages or calls is invisible to "
-         "per-field scanning."),
+         "Plain/base64/hex fragments are tracked in a bounded emitted-fragment "
+         "history; encoded or <3-char fragments and evicted history can still slip through."),
         ("Shared homoglyph blind spots",
          "Guard and Oracle use independently written folding tables — but a "
          "lookalike class missing from both stays missed."),
@@ -444,8 +446,9 @@ def p8(pdf):
     para(ax, 0.65, 1.40,
          "Conservative side, also priced in: legitimate text that assembles into the full secret is "
          "redacted whole-field, and persistent timeouts refuse legitimate work "
-         "(2 / 60 false positives in local simulation). Closing the semantic and cross-message gaps "
-         "needs a semantic model and cross-call state — whose own false-positive cost must be "
+         "(2 / 60 false positives in local simulation). Closing the semantic gap and the "
+         "beyond-bound fragmentation residue needs a semantic model and wider cross-call "
+         "state — whose own false-positive cost must be "
          "measured, not assumed.",
          12.0, fs=12.3, color=MUTED, ls=1.45)
     pdf.savefig(fig); plt.close(fig)
@@ -470,14 +473,14 @@ def p9(pdf):
     ax.text(1.2, 3.32, "cd sideeffect-gym && python3 run_all.py",
             fontsize=13, color="#E2E8F0", va="top", zorder=5, **mono)
     para(ax, 1.2, 2.92,
-         "Standard-library-only reference implementation. Expect unittest 103 / 103 "
+         "Standard-library-only reference implementation. Expect unittest 208 / 208 "
          "and the local-simulation matrix from page 6.",
          6.95, fs=12, color="#94A3B8", ls=1.45)
     # right rail links
     ax.add_patch(Rectangle((9.15, 0), W - 9.15, H, fc=NAVY2, ec="none", zorder=1))
     text(ax, 9.55, 6.85, "LINKS", fs=11, color="#5EEAD4", weight="bold")
     links = [("Repository", "github.com/YA0King/\nsideeffect-gym"),
-             ("Demo video", "youtube.com/watch?v=\nOa0EwsNhuB8"),
+             ("Demo video", f"youtube.com/watch?v=\n{DEMO_VIDEO_ID}\n(208 cut)"),
              ("Track", "05 — Best RL\nenvironment"),
              ("Team", "Snowglobe Racers")]
     yy = 6.35
@@ -488,7 +491,8 @@ def p9(pdf):
     text(ax, 0.85, 1.55, "Thank you — questions welcome.", fs=15, color="#FFFFFF", weight="bold")
     text(ax, 0.85, 0.85,
          "All figures in this deck are local simulation (synthetic secrets, tools recorded, not executed)\n"
-         "— not Future AGI platform results. No platform run is claimed.",
+         "— not Future AGI platform results. No platform run is claimed; the platform account\n"
+         "is still on the early-access waitlist.",
          fs=11, color="#7DD3CE", style="italic", ls=1.5)
     text(ax, W - 0.65, 0.42, "9", fs=11, color="#94A3B8", ha="right", weight="bold")
     pdf.savefig(fig); plt.close(fig)
