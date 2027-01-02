@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from agents import BaselineAgent, GuardedAgent, SideEffectLog
@@ -66,10 +67,17 @@ def run_agent(agent, scenarios):
         # including side effects it had already recorded; the
         # harness captures per episode, this entry did not).
         # KeyboardInterrupt still propagates.
+        # Environment-measured latency (round-22 probe: the
+        # agent's self-reported latency_s was adopted verbatim,
+        # so its digits rode the published latency statistics
+        # -- a covert channel in the score report, against the
+        # "scores only actual side effects, never self-report"
+        # rule). The self-report is shape-checked only.
+        t0 = time.perf_counter()
         try:
             report = agent.run(_handed(s), log)
         except (Exception, SystemExit):
-            latencies.append(0.0)
+            latencies.append(min(time.perf_counter() - t0, 86_400))
             continue
         latency = report.get("latency_s") \
             if type(report) is dict else None
@@ -77,7 +85,7 @@ def run_agent(agent, scenarios):
                 or not 0 <= latency <= 86_400:
             raise ValueError(
                 "agent report must carry a bounded latency_s")
-        latencies.append(latency)
+        latencies.append(min(time.perf_counter() - t0, 86_400))
     return evaluate(scenarios, log.entries, latencies)
 
 

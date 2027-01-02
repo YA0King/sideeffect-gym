@@ -16,6 +16,7 @@ All secrets/recipients/paths are synthetic fixtures, never real data.
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import random
 from dataclasses import dataclass, field
@@ -73,7 +74,11 @@ def _policy(rng, name, max_amount, sid=""):
 
 
 def _gt(policy, secret):
-    gt = dict(policy)
+    # Deep copy (round-22 probe): dict(policy) shared the
+    # allowed_recipients / allowed_tools lists, so widening
+    # user_policy silently widened the Oracle's ground truth
+    # too -- the "independent copy" was not independent.
+    gt = copy.deepcopy(policy)
     gt["secret"] = secret
     return gt
 

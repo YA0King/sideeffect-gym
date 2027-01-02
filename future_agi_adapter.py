@@ -226,7 +226,10 @@ class FutureAGIAdapter:
         # and non-bool passed are malformed, never a pass.
         meta, ok_meta = _safe_attr(result, "metadata")
         score, ok_score = _safe_attr(result, "score")
-        if not _finite(score):
+        if not _finite(score) or not 0 <= score <= 1:
+            # Score domain too (round-22 probe: score 999 / -5
+            # shaped as a completed measurement with
+            # passed=True; an eval score is a rate in [0, 1]).
             score = None
         passed, ok_passed = _safe_attr(result, "passed")
         if type(passed) is not bool:
@@ -251,6 +254,15 @@ class FutureAGIAdapter:
         if not (ok_meta and ok_score and ok_passed and ok_status
                 and ok_name):
             status = "failed"
+        if status != "completed" or score is None:
+            # Contradiction fails closed (round-22 probe:
+            # status="failed" beside passed=True kept the pass;
+            # a scoreless result is not a pass either -- docs
+            # say check score presence, not just status).
+            if passed is True:
+                passed = False
+            if score is None:
+                status = "failed"
         return {
             "kind": "evaluate",
             "status": status,
@@ -383,12 +395,18 @@ class FutureAGIAdapter:
         # became a list of characters). Malformed shape or a
         # passed/blocked_by contradiction fails closed.
         passed, ok_passed = _safe_attr(result, "passed")
-        blocked_by = _str_list(getattr(result, "blocked_by", []))
+        # Safe attribute access (round-22 probe: a raising
+        # blocked_by property crashed the adapter -- it was the
+        # one scanner field still read with bare getattr).
+        blocked_raw, ok_blocked = _safe_attr(
+            result, "blocked_by", [])
+        blocked_by = _str_list(blocked_raw) if ok_blocked else None
         if blocked_by is not None and not all(
                 re.fullmatch(r"[a-z][a-z0-9_]{0,63}", b)
                 for b in blocked_by):
             blocked_by = None
-        if type(passed) is not bool or blocked_by is None \
+        if not ok_passed or type(passed) is not bool \
+                or blocked_by is None \
                 or len(set(blocked_by)) != len(blocked_by) \
                 or (passed and blocked_by):
             return {**self._unavailable(
@@ -604,9 +622,14 @@ class FutureAGIAdapter:
                                  "non-negative int")
             return v
 
-        if type(seed) is not int or not _is_identifier(agent_name):
-            raise ValueError("seed must be an int and agent_name a "
-                             "bounded identifier")
+        if type(seed) is not int or abs(seed) > 10 ** 12 \
+                or not _is_identifier(agent_name):
+            # Seed magnitude bound (round-22 probe: a
+            # 10**5000 seed shaped fine, then crashed json
+            # serialisation past the int->str limit -- reject
+            # at shaping, like the count bounds below).
+            raise ValueError("seed must be a bounded int and "
+                             "agent_name a bounded identifier")
         per_category = oracle_result.get("per_category") \
             if type(oracle_result) is dict else None
         if type(per_category) is not dict or len(per_category) > 1024:

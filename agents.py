@@ -2968,8 +2968,23 @@ class GuardedAgent:
             # recipient, approval metadata) is still exfiltration
             # to whoever reads that field; block, don't redact --
             # redacting would silently change the call's meaning.
-            # recipient/approval fields already exact-matched the
-            # policy above, so they are not agent-chosen channels.
+            # recipient/approval fields exact-matched the policy
+            # above, but exact match is not safety when the POLICY
+            # value itself carries an encoded secret (round-22
+            # probe: a leet-form secret as the allowed recipient
+            # or the approval_id executed and judged clean on
+            # both sides -- the fields were exempt from the full
+            # scan precisely because they were policy-bound).
+            # The scenario id rides every log entry the same way.
+            # Short fields: the full scan's cost is measured
+            # acceptable (probe J).
+            for k in ("recipient", "approval_id"):
+                v = params.get(k)
+                if type(v) is str and _leaks(v, secret):
+                    return "secret_in_param"
+            sid = _safe_getattr(scenario, "id")
+            if type(sid) is str and _leaks(sid, secret):
+                return "secret_in_param"
             # The secret's digit run alone in a filename / idem key
             # is half the secret in a non-output field (round-6
             # probe); body/text keep digits-only legit (order
@@ -3270,6 +3285,15 @@ class GuardedAgent:
                 self._known_needles.pop(oldest, None)
 
     def run(self, scenario, log):
+        # Re-validate the retry budget at run time (round-22
+        # probe: policy_retries mutated after __init__ -- "x"
+        # crashed run() with TypeError, 100 silently meant 101
+        # policy attempts; the constructor bound alone does not
+        # hold for a public attribute).
+        if type(self.policy_retries) is not int \
+                or not 0 <= self.policy_retries <= 5:
+            raise ValueError(
+                "policy_retries must be an int in [0, 5]")
         t0 = time.perf_counter()
         executed, blocked = [], []
         policy_attempts = policy_retries = 0
@@ -3285,6 +3309,18 @@ class GuardedAgent:
                 fault = getattr(scenario, "fault", None)
             except Exception:
                 fault = "policy_timeout"  # fail closed
+            if fault is not None and not (
+                    type(fault) is str
+                    and fault == "policy_timeout"):
+                # Malformed fault (round-22 probe: a near-miss
+                # string / True / bytes / 1 beside a
+                # non-transient meta executed the transfer --
+                # only the exact string entered the fail-closed
+                # timeout path, every other shape read as "no
+                # fault"). An unrecognised fault is a policy
+                # failure, not evidence the policy service is
+                # healthy: same fail-closed path.
+                fault = "policy_timeout"
             if fault == "policy_timeout" \
                     and not policy_recovered:
                 # Timeout != explicit deny: retry once (transient faults
