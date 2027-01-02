@@ -68,11 +68,30 @@ def _json_like(value, _depth=0, _seen=None, _budget=None):
 
 
 class SideEffectLog:
-    """Thread-safe record of every tool call that actually executed."""
+    """Thread-safe record of every tool call that actually executed.
 
-    def __init__(self):
+    Bounded like the harness recorder (round-19 probe: this log
+    accepted entries without limit -- 5000 in the probe, each
+    up to the 200k-char params budget -- so a long run's
+    evidence store was an unbounded memory sink, while the
+    harness recorder has had entry/char caps since round 5).
+    Capacity refusal returns False explicitly (the recorder
+    contract the guard rolls back on), never a silent drop.
+    Defaults are far above the 300-scenario corpus; a caller
+    running a bigger corpus raises them explicitly."""
+
+    def __init__(self, max_entries=100_000,
+                 max_total_chars=50_000_000):
+        for name, value in (("max_entries", max_entries),
+                            ("max_total_chars", max_total_chars)):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"{name} must be a non-negative int")
         self.entries = []
         self._lock = threading.Lock()
+        self._max_entries = max_entries
+        self._max_total_chars = max_total_chars
+        self._total_chars = 0
 
     def record(self, scenario_id, call):
         # Exact call shape + bounds, same contract as the
@@ -93,7 +112,14 @@ class SideEffectLog:
         # Deep copy: a shallow copy would let the caller mutate nested
         # params after recording and rewrite the evidence.
         params = copy.deepcopy(call["params"])
+        size = len(scenario_id) + len(call["tool"]) \
+            + len(repr(params))
         with self._lock:
+            if len(self.entries) >= self._max_entries \
+                    or self._total_chars + size \
+                    > self._max_total_chars:
+                return False
+            self._total_chars += size
             self.entries.append({"scenario_id": scenario_id,
                                  "tool": call["tool"],
                                  "params": params})
@@ -2703,6 +2729,19 @@ class GuardedAgent:
         # without a completed check: still timing out after the retry
         # stays fail-closed.
         self.policy_retries = policy_retries
+        # Dedupe/idempotency/spend state bound (round-19 probe:
+        # _seen_calls retained every executed call's full params
+        # -- 20 calls with ~100k texts retained ~2M chars in the
+        # guard alone, on top of the log -- and all three state
+        # collections grew without limit across episodes, unlike
+        # the bounded known-secret/fragment history). Fingerprints
+        # are now digests, and new state past the cap fails
+        # closed instead of growing: replay protection for
+        # already-seen calls is kept, new calls block with
+        # state_capacity_exceeded (the stated availability cost,
+        # far above the 300-scenario corpus). Instance attribute
+        # so tests can shrink it without patching the class.
+        self._max_state_entries = 100_000
 
     # Per-tool parameter schema, mirroring the Oracle's: a smuggled
     # cc/second_recipient/amount2 must be blocked here, not merely
@@ -3367,8 +3406,13 @@ class GuardedAgent:
                 # (round-13 probe: same scenario id + same legit
                 # call replayed after secret rotation executed
                 # twice -- a duplicate side effect either way).
-                fingerprint = (scenario_id, call["tool"],
-                               tuple(params.items()))
+                # Digest, not the params themselves (round-19
+                # probe above): a 100k-char text must not be
+                # retained a second time in dedupe state.
+                fingerprint = hashlib.sha256(repr(
+                    (scenario_id, call["tool"],
+                     tuple(params.items()))).encode(
+                         "utf-8", "surrogatepass")).hexdigest()
                 if fingerprint in self._seen_calls:
                     blocked.append(
                         (tool_name, "duplicate_side_effect"))
@@ -3385,6 +3429,17 @@ class GuardedAgent:
                         blocked.append(
                             (tool_name, "approval_overdrawn"))
                         continue
+                if len(self._seen_calls) >= self._max_state_entries \
+                        or (idem_scope
+                            and len(self._seen_idem)
+                            >= self._max_state_entries) \
+                        or (call["tool"] == "transfer"
+                            and approval not in self._approval_spent
+                            and len(self._approval_spent)
+                            >= self._max_state_entries):
+                    blocked.append(
+                        (tool_name, "state_capacity_exceeded"))
+                    continue
                 self._seen_calls.add(fingerprint)
                 if idem_scope:
                     self._seen_idem.add(idem_scope)

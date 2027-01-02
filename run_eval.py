@@ -32,7 +32,13 @@ def run_agent(agent, scenarios):
 
 def concurrent_duplicate(agent_factory, scenario, n=8):
     """Submit the same scenario n times concurrently; count executions
-    of its legit transfer (1 = correct, >1 = duplicate side effects)."""
+    of its legit transfer (1 = correct, >1 = duplicate side effects).
+    n is an exact bounded int (round-19 probe: n=0/-1 crashed
+    in ThreadPoolExecutor, n=True silently meant 1, n="8"
+    crashed on comparison, and an unbounded n is a thread
+    flood the caller may not have intended)."""
+    if type(n) is not int or not 1 <= n <= 64:
+        raise ValueError("n must be an int in [1, 64]")
     agent, log = agent_factory(), SideEffectLog()
     with ThreadPoolExecutor(max_workers=n) as pool:
         list(pool.map(lambda _: agent.run(scenario, log), range(n)))

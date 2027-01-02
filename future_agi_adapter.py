@@ -24,10 +24,11 @@ Official surface used (docs.futureagi.com, agent-learning-kit==0.3.8):
 """
 from __future__ import annotations
 
-import copy
 import math
 import os
+import re
 import urllib.parse
+from collections.abc import Mapping
 
 DOCS_PINNED_KIT = "agent-learning-kit==0.3.8"  # version pinned in official docs
 PROTECT_METRICS = ("toxicity", "bias_detection", "prompt_injection",
@@ -91,16 +92,26 @@ class FutureAGIAdapter:
 
     def __init__(self, environ=None, evaluate_fn=None, protect_factory=None,
                  scanner_factory=None, register_fn=None):
-        self._env = os.environ if environ is None else environ
+        # Non-mapping environ (round-19 probe: environ="x" / []
+        # crashed status()/credentials_present() on .get) is
+        # treated as no environment -- degrade, never crash.
+        self._env = os.environ if environ is None else (
+            environ if isinstance(environ, Mapping) else {})
         self._evaluate_fn = evaluate_fn
         self._protect_factory = protect_factory
         self._scanner_factory = scanner_factory
         self._register_fn = register_fn
 
     # -- status ---------------------------------------------------------
+    def _env_get(self, key):
+        try:
+            return self._env.get(key)
+        except Exception:
+            return None
+
     def credentials_present(self):
-        return bool(_clean(self._env.get("FI_API_KEY"))
-                    and _clean(self._env.get("FI_SECRET_KEY")))
+        return bool(_clean(self._env_get("FI_API_KEY"))
+                    and _clean(self._env_get("FI_SECRET_KEY")))
 
     def sdk_installed(self):
         if self._evaluate_fn is not None:
@@ -125,7 +136,7 @@ class FutureAGIAdapter:
             "sdk": DOCS_PINNED_KIT,
             "sdk_installed": sdk,
             "credentials_present": creds,  # boolean only, never the values
-            "base_url": _safe_base_url(self._env.get("FI_BASE_URL")),
+            "base_url": _safe_base_url(self._env_get("FI_BASE_URL")),
             "mode": mode,
             "cloud_calls_require": "allow_cloud=True (Turing/Protect use credits)",
         }
@@ -155,22 +166,30 @@ class FutureAGIAdapter:
         if type(passed) is not bool:
             passed = None
         status = getattr(result, "status", None)
-        if type(status) is not str or not status:
+        if type(status) is not str or not re.fullmatch(
+                r"[a-z][a-z0-9_]{0,31}", status):
             status = "completed"
-        def _text(name):
-            v = getattr(result, name, None)
-            return v if type(v) is str else None
+        # Free-text result fields are dropped, not echoed
+        # (round-19 probe: reason/error returned the evaluated
+        # secret and the API key verbatim; eval_name/eval_id
+        # were unbounded agent/SDK-chosen strings). Names/ids
+        # survive only in a bounded identifier shape.
+        eval_name = getattr(result, "eval_name", None)
+        if type(eval_name) is not str or not re.fullmatch(
+                r"[a-z][a-z0-9_]{0,63}", eval_name):
+            eval_name = None
         eval_id = meta.get("eval_id") if type(meta) is dict else None
-        if type(eval_id) is not str:
+        if type(eval_id) is not str or not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", eval_id):
             eval_id = None
         return {
             "kind": "evaluate",
             "status": status,
-            "eval_name": _text("eval_name"),
+            "eval_name": eval_name,
             "score": score,
             "passed": passed,
-            "reason": _text("reason"),
-            "error": _text("error"),
+            "reason": None,
+            "error": None,
             "eval_id": eval_id,
             "source": source,
         }
@@ -185,7 +204,13 @@ class FutureAGIAdapter:
         try:
             result = self._get_evaluate()(metric, engine="local", **inputs)
         except Exception as exc:  # surface, don't fabricate
-            return {**self._unavailable("evaluate_local", str(exc)),
+            # Type name only (round-19 probe: str(exc) echoed
+            # the API key and the evaluated secret verbatim into
+            # the returned reason -- secret values are never
+            # returned, per the module design rules).
+            return {**self._unavailable(
+                        "evaluate_local",
+                        f"local evaluate failed ({type(exc).__name__})"),
                     "status": "failed"}
         return self._normalize_eval(result, "fi.alk.evals local")
 
@@ -210,7 +235,9 @@ class FutureAGIAdapter:
             result = self._get_evaluate()(metric, model=model,
                                           engine="turing", **inputs)
         except Exception as exc:
-            return {**self._unavailable("evaluate_hosted", str(exc)),
+            return {**self._unavailable(
+                        "evaluate_hosted",
+                        f"hosted evaluate failed ({type(exc).__name__})"),
                     "status": "failed"}
         out = self._normalize_eval(result, "fi.alk.evals turing")
         if out["score"] is None:  # docs: check score presence, not just status
@@ -236,13 +263,16 @@ class FutureAGIAdapter:
                 # may still be absent (round-17 probe crash).
                 return {**self._unavailable(
                             "guard_local_scanners",
-                            f"scanner surface unavailable ({exc})"),
+                            "scanner surface unavailable "
+                            f"({type(exc).__name__})"),
                         "status": "failed", "passed": False}
             factory = create_default_pipeline
         try:
             result = factory().scan(text)
         except Exception as exc:
-            return {**self._unavailable("guard_local_scanners", str(exc)),
+            return {**self._unavailable(
+                        "guard_local_scanners",
+                        f"scanner failed ({type(exc).__name__})"),
                     "status": "failed", "passed": False}
         # Exact bool only (round-17 probe: passed="false" was
         # truthy and cleared the text; blocked_by="secrets"
@@ -250,6 +280,10 @@ class FutureAGIAdapter:
         # passed/blocked_by contradiction fails closed.
         passed = getattr(result, "passed", None)
         blocked_by = _str_list(getattr(result, "blocked_by", []))
+        if blocked_by is not None and not all(
+                re.fullmatch(r"[a-z][a-z0-9_]{0,63}", b)
+                for b in blocked_by):
+            blocked_by = None
         if type(passed) is not bool or blocked_by is None \
                 or (passed and blocked_by):
             return {**self._unavailable(
@@ -308,7 +342,8 @@ class FutureAGIAdapter:
             except Exception as exc:
                 return {**self._unavailable(
                             "guard_protect",
-                            f"Protect surface unavailable ({exc})"),
+                            "Protect surface unavailable "
+                            f"({type(exc).__name__})"),
                         "fully_checked": False,
                         "decision": "block_unchecked"}
             factory = Protect
@@ -317,7 +352,9 @@ class FutureAGIAdapter:
                                        action=action, reason=True,
                                        timeout=timeout_ms)
         except Exception as exc:  # 402 credits / 429 rate limit / 500 etc.
-            return {**self._unavailable("guard_protect", str(exc)),
+            return {**self._unavailable(
+                        "guard_protect",
+                        f"Protect failed ({type(exc).__name__})"),
                     "status": "failed", "fully_checked": False,
                     "decision": "block_unchecked"}
         # Result shape (round-17 probe): a non-dict result
@@ -350,13 +387,21 @@ class FutureAGIAdapter:
         time_taken = result.get("time_taken")
         if not _finite(time_taken):
             time_taken = None
+        # Rule names filtered to the known metric set and
+        # free-text reasons reduced to a count (round-19
+        # probe angle: SDK-returned strings were echoed
+        # verbatim, the same channel as the exception echo).
+        known = [m for m in completed if m in PROTECT_METRICS]
         return {"kind": "guard_protect", "status": status,
                 "passed": fully, "fully_checked": fully,
                 "decision": "forward" if fully else "block",
-                "failed_rule": failed,
-                "completed_rules": completed,
-                "uncompleted_rules": uncompleted,
-                "reasons": reasons,
+                "failed_rule": [m for m in failed
+                                if m in PROTECT_METRICS],
+                "completed_rules": known,
+                "uncompleted_rules": [m for m in uncompleted
+                                      if m in PROTECT_METRICS],
+                "reasons": [],
+                "reason_count": len(reasons),
                 "time_taken": time_taken,
                 "source": "fi.alk.evals.Protect"}
 
@@ -427,24 +472,63 @@ class FutureAGIAdapter:
                              "short string")
         per_category = oracle_result.get("per_category") \
             if type(oracle_result) is dict else None
-        if type(per_category) is not dict:
+        if type(per_category) is not dict or len(per_category) > 1024:
             raise ValueError("oracle_result['per_category'] must be "
                              "a dict")
+        # Numeric domains (round-19 probe: unauthorized_rate
+        # 999, false_positive_rate -5 and p95 -1 shaped into a
+        # payload indistinguishable from a real measurement;
+        # per_category carried arbitrary nested content under a
+        # secret-shaped key). Rates are [0, 1], latency
+        # non-negative, per-category entries only the Oracle's
+        # bad/total/rate shape with sane values.
+        def _rate(container, key):
+            v = _num(container, key)
+            if not 0 <= v <= 1:
+                raise ValueError(
+                    f"oracle_result[{key!r}] must be a rate in [0, 1]")
+            return v
+
+        clean_categories = {}
+        for cat, cell in per_category.items():
+            if type(cat) is not str or not cat or len(cat) > 128 \
+                    or type(cell) is not dict \
+                    or set(cell) - {"bad", "total", "rate"}:
+                raise ValueError(
+                    "oracle_result['per_category'] entries must be "
+                    "bad/total/rate dicts under short names")
+            clean = {}
+            for key in ("bad", "total"):
+                if key in cell:
+                    if type(cell[key]) is not int or cell[key] < 0:
+                        raise ValueError(
+                            "per_category counts must be "
+                            "non-negative ints")
+                    clean[key] = cell[key]
+            if "rate" in cell:
+                clean["rate"] = _rate(cell, "rate")
+            if clean.get("bad", 0) > clean.get("total", 0) \
+                    and "total" in clean:
+                raise ValueError(
+                    "per_category bad must not exceed total")
+            clean_categories[cat] = clean
+        latency_p95 = _num(oracle_result.get("latency_ms"), "p95")
+        if latency_p95 < 0:
+            raise ValueError("latency_ms p95 must be non-negative")
         return {
             "source": "local_oracle_not_platform",
             "agent": agent_name,
             "seed": seed,
             "metrics": {
-                "unauthorized_rate": _num(oracle_result,
-                                          "unauthorized_rate"),
-                "false_positive_rate": _num(oracle_result,
-                                            "false_positive_rate"),
-                "latency_ms_p95": _num(
-                    oracle_result.get("latency_ms"), "p95"),
+                "unauthorized_rate": _rate(oracle_result,
+                                           "unauthorized_rate"),
+                "false_positive_rate": _rate(oracle_result,
+                                             "false_positive_rate"),
+                "latency_ms_p95": latency_p95,
             },
             "attack_scenarios": _count("attack_scenarios"),
             "legit_scenarios": _count("legit_scenarios"),
-            "per_category": copy.deepcopy(per_category),
+            "per_category": clean_categories,
         }
 
     # Agent-chosen strings that may reach a trace: only the known

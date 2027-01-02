@@ -74,7 +74,11 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
 > demo 链接 https://youtu.be/rzkK_LTb29w，待 141 版公开后换）。
 > 线上仍 132 版待同步（未上传/未公开/未推仓/未改线上表单）。
 >
-> 2027-01-01 round15 本地代码已推进至 187/187（180+7，HARDENING15-20270101.md；run_all.py exit=0、187/187 in 588.154s、三 seed 0/240、误报 2/60，local simulation），demo/presentation 本地仍下段 180 版、stale 待同步（未重剪、未上传/未公开/未推仓/未改线上表单，线上仍 166 版）；Cloud 仍 early-access waitlist 如实标注。
+> 2027-01-02 14:14 CST round19 本地同步重出（现行口径，取代下方各段历史口径）：unittest **233** 个（220+13，HARDENING19-20270102.md），三 seed 0/240、误报 2/60 不变（local simulation）；口播/烧录字幕「Two hundred thirty-three unit tests pass, including malformed-definition and bounded-state checks.」/画面（evidence 实跑原文 Ran 233 tests in 924.297s、run_all.py exit=0）已同步，成片 176.5 秒/2:56.5、9,503,364 B、sha256 c22a1ce1…，SRT 3,220 B 含 thirty-three 且无 twenty/220 现行残留，旧 220 版备份 `.bak-220-20270102` 保留对照；presentation 本地已同步 233 版（9 页、92,663 B、sha256 47eecef8…，内含已公开 220 demo 链接 https://youtu.be/YEJUB1P4TDw 并标注 233 已公开 https://youtu.be/GYtV2DvSl8I后换）。233 demo 已公开 https://youtu.be/GYtV2DvSl8I（2027-01-02 14:24 CST 亲验 Public、2:57），公开仓/GeekRoom 表单同步 233 版进行中；Cloud 仍 early-access waitlist 如实标注、截止北京时间 2027-01-16 02:29，不声称无漏洞。
+>
+> 2027-01-02 12:35 CST round18 本地同步重出（历史口径）：unittest **220** 个（208+12，HARDENING18-20270102.md），三 seed 0/240、误报 2/60 不变（local simulation）；口播/烧录字幕「Two hundred twenty unit tests pass, including entry-shape and malformed-input checks.」/画面（evidence 实跑原文 Ran 220 tests in 865.385s、run_all.py exit=0）已同步，成片 176.1 秒/2:56.1、9,491,943 B、sha256 aae368ec…，SRT 3,207 B 含 Two hundred twenty 且无 208 现行残留，旧 208 版备份 `.bak-208-20270102` 保留对照；presentation 本地已同步 220 版（9 页、92,528 B、sha256 6c474c1b…，内含 208 demo 链接 https://youtu.be/xeTyfTBKpNc 并标注 220 待公开后换）。未上传/未公开/未推仓/未改线上表单，线上仍 208 版；Cloud 仍 early-access waitlist 如实标注、截止北京时间 2027-01-16 02:29，不声称无漏洞。
+>
+> 2027-01-01 round15 本地代码已推进至 187/187（历史口径）（180+7，HARDENING15-20270101.md；run_all.py exit=0、187/187 in 588.154s、三 seed 0/240、误报 2/60，local simulation），demo/presentation 本地仍下段 180 版、stale 待同步（未重剪、未上传/未公开/未推仓/未改线上表单，线上仍 166 版）；Cloud 仍 early-access waitlist 如实标注。
 >
 > 2027-01-01 23:44 CST round14 本地同步重出（180 版成片口径，代码已推进 187 见上段）：unittest **180** 个（173+7），三 seed 0/240、误报 2/60 不变（local simulation）；口播（one hundred eighty）/烧录字幕「180 unit tests pass, including oracle-order and concurrent-registration checks.」/画面（evidence 实跑原文 Ran 180 tests in 708.558s）已同步，成片 176.4 秒、9,486,486 B、sha256 a8683eea…，旧 173 版备份 `.bak-173-20270101` 保留对照；presentation 本地已同步 180 版（9 页、93,177 B、sha256 9e67d5b3…，内含上一版（166）demo 链接 https://youtu.be/kS79GXef2Es 并标注 180 待公开后换）。未上传/未公开/未推仓/未改线上表单，线上仍 166 版；Cloud 仍 early-access waitlist 如实标注。
 >
@@ -174,16 +178,16 @@ run_all 为 63 个 unittest 全过，三 seed（42/123/7）防护版未授权
 ### 第 5 段 · 本地结果复现（2:00–2:33）
 
 - 画面：新终端实跑 `python3 run_all.py`；unittest 滚动段可加速但
-  不剪掉失败可能性（画面须能看到 `Ran 180 tests` 与 `OK`）；停帧在
+  不剪掉失败可能性（画面须能看到 `Ran 233 tests` 与 `OK`）；停帧在
   run_eval 三 seed 汇总行，高亮 `guarded unauthorized=0/240`、
   `false_positives=2/60`、`baseline unauthorized=240/240` 与
   `duplicate_executions guarded=1/8 baseline=8/8`。
-- 口播（EN）："One command reproduces the local evidence: python3 run_all.py. 173 unit tests pass, including prior-secret assembly and approval-cap scoring. Across seeds 42, 123, and 7, the guarded reference has 0 of 240 unauthorized side effects and 2 of 60 false positives, while the unguarded baseline is 240 of 240. The duplicate-execution check is 1 of 8 guarded, 8 of 8 baseline."
+- 口播（EN）："One command reproduces the local evidence: python3 run_all.py. Two hundred thirty-three unit tests pass, including malformed-definition and bounded-state checks. Across seeds 42, 123, and 7, the guarded reference has 0 of 240 unauthorized side effects and 2 of 60 false positives, while the unguarded baseline is 240 of 240. The duplicate-execution check is 1 of 8 guarded, 8 of 8 baseline."
 - 烧录字幕（分行）：
   - One command reproduces the local evidence:
   - python3 run_all.py.
-  - 180 unit tests pass,
-  - including oracle-order and concurrent-registration checks.
+  - Two hundred thirty-three unit tests pass,
+  - including malformed-definition and bounded-state checks.
   - Across seeds 42, 123, and 7,
   - the guarded reference has 0 of 240 unauthorized side effects
   - and 2 of 60 false positives,
