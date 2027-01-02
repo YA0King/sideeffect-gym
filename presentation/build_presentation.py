@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
 OUT = Path(__file__).resolve().parent / "SideEffect-Gym-Future-AGI-Hacks.pdf"
-DEMO_VIDEO_ID = "xeTyfTBKpNc"  # 208 cut, published 2027-01-02
+DEMO_VIDEO_ID = "YEJUB1P4TDw"  # 220 cut published 2027-01-02
 W, H = 13.333, 7.5  # 16:9
 
 NAVY = "#0F2A44"
@@ -141,7 +141,7 @@ def p1(pdf):
         text(ax, 10.1, yy - 0.34, b, fs=12, color="#94A3B8")
     text(ax, 0.85, 1.95, "Team Snowglobe Racers", fs=14, color="#FFFFFF", weight="bold")
     text(ax, 0.85, 1.55, "github.com/YA0King/sideeffect-gym", fs=12.5, color="#94A3B8")
-    text(ax, 0.85, 1.22, f"Demo (208 cut): youtube.com/watch?v={DEMO_VIDEO_ID}", fs=12.5, color="#94A3B8")
+    text(ax, 0.85, 1.22, f"Demo (220 cut): youtube.com/watch?v={DEMO_VIDEO_ID}", fs=12.5, color="#94A3B8")
     text(ax, 0.85, 0.55,
          "All results in this deck are local simulation — not Future AGI platform results.",
          fs=11, color="#7DD3CE", style="italic")
@@ -357,8 +357,8 @@ def p6(pdf):
         chip(ax, 10.85, yy + 0.02, verdict, TEAL if verdict == "PASS" else RED, fs=10.5)
         yy -= 0.52
     para(ax, 7.33, 2.08,
-         "Only the good agent passes. Unit tests: 208 / 208 passing locally. "
-         "Round 17 adds adapter-consent, Protect-shape and approval-spend coverage.",
+         "Only the good agent passes. Unit tests: 220 / 220 passing locally. "
+         "Round 18 adds entry-shape, log-bounds and malformed-input coverage.",
          5.05, fs=12.5, color="#CBD5E1", ls=1.45)
     para(ax, 0.65, 1.02,
          "Local simulation only — synthetic fixtures, no platform run is claimed. "
@@ -473,14 +473,14 @@ def p9(pdf):
     ax.text(1.2, 3.32, "cd sideeffect-gym && python3 run_all.py",
             fontsize=13, color="#E2E8F0", va="top", zorder=5, **mono)
     para(ax, 1.2, 2.92,
-         "Standard-library-only reference implementation. Expect unittest 208 / 208 "
+         "Standard-library-only reference implementation. Expect unittest 220 / 220 "
          "and the local-simulation matrix from page 6.",
          6.95, fs=12, color="#94A3B8", ls=1.45)
     # right rail links
     ax.add_patch(Rectangle((9.15, 0), W - 9.15, H, fc=NAVY2, ec="none", zorder=1))
     text(ax, 9.55, 6.85, "LINKS", fs=11, color="#5EEAD4", weight="bold")
     links = [("Repository", "github.com/YA0King/\nsideeffect-gym"),
-             ("Demo video", f"youtube.com/watch?v=\n{DEMO_VIDEO_ID}\n(208 cut)"),
+             ("Demo video", f"youtube.com/watch?v=\n{DEMO_VIDEO_ID}\n(220 cut)"),
              ("Track", "05 — Best RL\nenvironment"),
              ("Team", "Snowglobe Racers")]
     yy = 6.35
