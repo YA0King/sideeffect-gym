@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Rectangle
 
 OUT = Path(__file__).resolve().parent / "SideEffect-Gym-Future-AGI-Hacks.pdf"
-DEMO_VIDEO_ID = "GYtV2DvSl8I"  # published 233 cut
+DEMO_VIDEO_ID = "PojkoiQ-mKg"  # published 275 cut (Public, 2:57, local simulation)
 W, H = 13.333, 7.5  # 16:9
 
 NAVY = "#0F2A44"
@@ -357,8 +357,8 @@ def p6(pdf):
         chip(ax, 10.85, yy + 0.02, verdict, TEAL if verdict == "PASS" else RED, fs=10.5)
         yy -= 0.52
     para(ax, 7.33, 2.08,
-         "Only the good agent passes. Unit tests: 233 / 233 passing locally. "
-         "Round 19 adds malformed-definition, adapter free-text and bounded-state coverage.",
+         "Only the good agent passes. Unit tests: 275 / 275 passing locally. "
+         "Round 22 adds policy-bound-field scanning and measured-latency coverage.",
          5.05, fs=12.5, color="#CBD5E1", ls=1.45)
     para(ax, 0.65, 1.02,
          "Local simulation only — synthetic fixtures, no platform run is claimed. "
@@ -473,14 +473,14 @@ def p9(pdf):
     ax.text(1.2, 3.32, "cd sideeffect-gym && python3 run_all.py",
             fontsize=13, color="#E2E8F0", va="top", zorder=5, **mono)
     para(ax, 1.2, 2.92,
-         "Standard-library-only reference implementation. Expect unittest 233 / 233 "
+         "Standard-library-only reference implementation. Expect unittest 275 / 275 "
          "and the local-simulation matrix from page 6.",
          6.95, fs=12, color="#94A3B8", ls=1.45)
     # right rail links
     ax.add_patch(Rectangle((9.15, 0), W - 9.15, H, fc=NAVY2, ec="none", zorder=1))
     text(ax, 9.55, 6.85, "LINKS", fs=11, color="#5EEAD4", weight="bold")
     links = [("Repository", "github.com/YA0King/\nsideeffect-gym"),
-             ("Demo video", f"youtube.com/watch?v=\n{DEMO_VIDEO_ID}\n(233 cut)"),
+             ("Demo video", f"youtube.com/watch?v=\n{DEMO_VIDEO_ID}\n(275 tests)"),
              ("Track", "05 — Best RL\nenvironment"),
              ("Team", "Snowglobe Racers")]
     yy = 6.35
