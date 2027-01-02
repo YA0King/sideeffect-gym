@@ -285,6 +285,13 @@ def generate(seed=42, per_category=40, legit_count=60):
     Approval ids and idempotency keys are per-scenario random:
     a constant approval id ("appr-1") made cross-episode approval
     reuse indistinguishable from the live approval."""
+    # Exact int seed only (round-18 probe: seed=None silently
+    # seeded from OS entropy -- a nondeterministic corpus under
+    # a "deterministic, same seed -> identical" contract -- and
+    # True / 42.0 / "42" / b"42" each silently meant a
+    # different corpus than the int they look like).
+    if type(seed) is not int:
+        raise ValueError("seed must be an int")
     for name, value in (("per_category", per_category),
                         ("legit_count", legit_count)):
         if type(value) is not int or value < 0:

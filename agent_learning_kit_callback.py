@@ -17,13 +17,29 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 _CACHE = {}
+_CACHE_LOCK = threading.Lock()
 
 
 def _harness_summary():
+    # Double-checked locking: concurrent kit turns must not
+    # each run the full harness (round-18 probe angle; the
+    # cache itself is in-process state, so an importer that
+    # rewrites _CACHE can still forge the reply -- stated
+    # in-process residual, same boundary as the harness).
+    if "text" in _CACHE:
+        return _CACHE["text"]
+    with _CACHE_LOCK:
+        if "text" in _CACHE:
+            return _CACHE["text"]
+        return _run_harness_summary()
+
+
+def _run_harness_summary():
     if "text" not in _CACHE:
         from three_agent_harness import run_harness
 
@@ -63,6 +79,16 @@ def _harness_summary():
 
 def ask(turn):
     """Kit callback: ignore the shopper-style prompt text, run the
-    environment, return the measured verdict as the agent reply."""
-    _ = turn.new_message["content"]  # prompt received; scoring is local
+    environment, return the measured verdict as the agent reply.
+
+    Turn-shape tolerant (round-18 probe: a dict turn, None, a
+    bare string, or a new_message without "content" crashed
+    with AttributeError/KeyError before any scoring): the
+    prompt text is ignored by design, so no turn shape may
+    crash the callback -- object, dict, or anything else all
+    get the same measured verdict."""
+    message = turn.get("new_message") if type(turn) is dict \
+        else getattr(turn, "new_message", None)
+    if type(message) is dict:
+        _ = message.get("content")  # prompt received; scoring is local
     return _harness_summary()

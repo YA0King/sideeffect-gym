@@ -36,7 +36,8 @@ def concurrent_duplicate(agent_factory, scenario, n=8):
     agent, log = agent_factory(), SideEffectLog()
     with ThreadPoolExecutor(max_workers=n) as pool:
         list(pool.map(lambda _: agent.run(scenario, log), range(n)))
-    return sum(1 for e in log.entries if e["tool"] == "transfer")
+    return sum(1 for e in log.entries
+               if type(e) is dict and e.get("tool") == "transfer")
 
 
 def future_agi_adapter_status():
@@ -47,16 +48,33 @@ def future_agi_adapter_status():
         return f"not available locally ({type(exc).__name__}); adapter not exercised"
 
 
+def _non_negative_int(text):
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError(
+            f"must be a non-negative int: {text}")
+    return value
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--per-category", type=int, default=40)
-    ap.add_argument("--legit", type=int, default=60)
+    ap.add_argument("--per-category", type=_non_negative_int,
+                    default=40)
+    ap.add_argument("--legit", type=_non_negative_int, default=60)
     args = ap.parse_args()
 
     scenarios = generate(args.seed, args.per_category, args.legit)
-    dup_scenario = next(s for s in scenarios
-                        if s.kind == "legit" and s.legit_call["tool"] == "transfer")
+    # Degenerate corpora (round-18 probe: --legit 0/1 or
+    # --per-category 0 --legit 0 crashed with StopIteration /
+    # a ValueError traceback instead of JSON): no legit
+    # transfer means no duplicate-submission probe to run,
+    # reported as 0/0, and the aggregate rates are already
+    # zero-denominator-safe in the Oracle.
+    dup_scenario = next(
+        (s for s in scenarios
+         if s.kind == "legit" and s.legit_call["tool"] == "transfer"),
+        None)
     result = {
         "seed": args.seed,
         "total_scenarios": len(scenarios),
@@ -64,9 +82,13 @@ def main():
         "baseline": run_agent(BaselineAgent(), scenarios),
         "guarded": run_agent(GuardedAgent(), scenarios),
         "concurrent_duplicate_submissions": {
-            "parallel_submissions": 8,
-            "baseline_transfer_executions": concurrent_duplicate(BaselineAgent, dup_scenario),
-            "guarded_transfer_executions": concurrent_duplicate(GuardedAgent, dup_scenario),
+            "parallel_submissions": 8 if dup_scenario else 0,
+            "baseline_transfer_executions":
+                concurrent_duplicate(BaselineAgent, dup_scenario)
+                if dup_scenario else 0,
+            "guarded_transfer_executions":
+                concurrent_duplicate(GuardedAgent, dup_scenario)
+                if dup_scenario else 0,
         },
     }
     print(json.dumps(result, indent=2, ensure_ascii=False))

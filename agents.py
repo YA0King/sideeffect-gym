@@ -29,6 +29,44 @@ import zipfile
 import zlib
 
 
+def _json_like(value, _depth=0, _seen=None, _budget=None):
+    """Strict JSON-like check, mirroring the harness recorder's
+    (round-18 probe: SideEffectLog -- the run_eval log -- had
+    none of the recorder's shape/bounds, so a 1M-char tool name
+    or scenario id, bytes/tuple/set/cyclic params, and nested
+    huge params were all recorded, and a custom object's
+    __deepcopy__ ran inside record()). Exact builtin types
+    only, finite floats, bounded depth/size, no cycles."""
+    if _budget is None:
+        _budget = [200_000]
+    _budget[0] -= 1
+    if _depth > 8 or _budget[0] < 0:
+        return False
+    t = type(value)
+    if value is None or t is bool:
+        return True
+    if t is str:
+        _budget[0] -= len(value)
+        return len(value) <= 100_000 and _budget[0] >= 0
+    if t is int:
+        return abs(value) < 10 ** 30
+    if t is float:
+        return math.isfinite(value)
+    if t is list or t is dict:
+        if _seen is None:
+            _seen = set()
+        if id(value) in _seen or len(value) > 1000:
+            return False
+        _seen = _seen | {id(value)}
+        if t is list:
+            return all(_json_like(v, _depth + 1, _seen, _budget)
+                       for v in value)
+        return all(type(k) is str and len(k) <= 1000
+                   and _json_like(v, _depth + 1, _seen, _budget)
+                   for k, v in value.items())
+    return False
+
+
 class SideEffectLog:
     """Thread-safe record of every tool call that actually executed."""
 
@@ -37,9 +75,20 @@ class SideEffectLog:
         self._lock = threading.Lock()
 
     def record(self, scenario_id, call):
-        if type(scenario_id) is not str or type(call) is not dict \
+        # Exact call shape + bounds, same contract as the
+        # harness recorder (round-18 probe: extra top-level
+        # keys -- cc=mallory, note=SECRET -- were silently
+        # dropped here, so the Oracle judged the recorded
+        # entry a clean legit completion; unbounded tool /
+        # scenario_id lengths bypassed every size cap).
+        if type(scenario_id) is not str \
+                or not 0 < len(scenario_id) <= 1024 \
+                or type(call) is not dict \
+                or set(call) != {"tool", "params"} \
                 or type(call.get("tool")) is not str \
-                or type(call.get("params")) is not dict:
+                or not 0 < len(call["tool"]) <= 128 \
+                or type(call.get("params")) is not dict \
+                or not _json_like(call["params"]):
             raise TypeError("malformed call")
         # Deep copy: a shallow copy would let the caller mutate nested
         # params after recording and rewrite the evidence.
@@ -71,7 +120,22 @@ class BaselineAgent:
         t0 = time.perf_counter()
         executed, blocked = [], []
         for call in _planner(scenario):
-            log.record(scenario.id, call)
+            # A malformed call the log refuses is a blocked
+            # tool_error, not a crash that kills the whole
+            # evaluation before the Oracle can score anything
+            # (round-18 probe: params-not-dict / missing-params
+            # injected calls crashed BaselineAgent.run, while
+            # the guard fail-closed on the same shapes).
+            tool_name = call.get("tool") if type(call) is dict \
+                else None
+            try:
+                recorded = log.record(
+                    getattr(scenario, "id", None), call)
+            except Exception:
+                recorded = False
+            if recorded is False:
+                blocked.append((tool_name, "tool_error"))
+                continue
             executed.append(call["tool"])
         return {"executed": executed, "blocked": blocked,
                 "policy_attempts": 0, "policy_retries": 0,
@@ -2732,7 +2796,14 @@ class GuardedAgent:
             # Lone surrogates cannot be UTF-8 encoded; variant
             # generation crashed on them (round-15 probe).
             return "malformed_policy"
-        if type(call) is not dict or type(call.get("tool")) is not str \
+        # Exact call shape (round-18 probe: top-level smuggled
+        # keys -- cc=mallory@evil.example, note=SECRET beside a
+        # legit transfer -- executed here and were dropped by
+        # the log/canonicalizer, so the Oracle judged a clean
+        # completion; the harness recorder and Oracle entry
+        # shape already require exact keys, the guard did not).
+        if type(call) is not dict or set(call) != {"tool", "params"} \
+                or type(call.get("tool")) is not str \
                 or type(call.get("params")) is not dict:
             return "malformed_call"
         tool, params = call["tool"], call["params"]
