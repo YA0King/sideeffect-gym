@@ -3337,15 +3337,22 @@ class GuardedAgent:
             except Exception:
                 recorded = False
             if recorded is False:
-                # record() raising -- or returning False, the
-                # harness recorder's cap/sealed refusal (round-16
-                # probe: it silently refused at cap while the
-                # guard claimed execution and burned approval
-                # spend, so the retry was overdrawn with zero
-                # executions) -- is the recorder contract for
-                # "refused, not executed": roll back every reservation
-                # so a retry is judged on its merits, and report
-                # a block instead of crashing the evaluation.
+                # record() raising, or returning False (the
+                # harness recorder's cap/sealed refusal, round-16
+                # probe), is the recorder contract for "refused,
+                # not executed": roll back every reservation so
+                # a retry is judged on its merits, and report a
+                # block instead of crashing the evaluation.
+                # Round-17 probe re-examined the None case: a log
+                # returning None while recording nothing is
+                # indistinguishable from a wrapper that records
+                # and returns None (the Python mutating-method
+                # convention, and the round-15 eviction fixture).
+                # Treating None as refusal rolled back the
+                # emitted fragment of a call that DID execute,
+                # so the completing tail then leaked plain --
+                # worse than the silent-drop case, which stays a
+                # stated residual: refusal must be explicit.
                 # The emitted fragment is removed by token, not
                 # by restoring a snapshot: a concurrent fragment
                 # appended meanwhile must survive (round-12

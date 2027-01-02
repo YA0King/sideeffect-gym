@@ -24,19 +24,64 @@ Official surface used (docs.futureagi.com, agent-learning-kit==0.3.8):
 """
 from __future__ import annotations
 
+import copy
+import math
 import os
+import urllib.parse
 
 DOCS_PINNED_KIT = "agent-learning-kit==0.3.8"  # version pinned in official docs
 PROTECT_METRICS = ("toxicity", "bias_detection", "prompt_injection",
                    "data_privacy_compliance")
+# Compared case-insensitively (round-17 probe: "Your-Api-Key"
+# counted as a real credential). Non-string env values are
+# treated as missing, never a crash.
 _PLACEHOLDERS = {"", "your-api-key", "your-secret-key", "your_api_key",
-                 "your_secret_key", "YOUR_API_KEY", "YOUR_SECRET_KEY",
-                 "changeme", "xxx"}
+                 "your_secret_key", "your-api-key-here",
+                 "your-secret-key-here", "changeme", "xxx",
+                 "placeholder", "todo", "none", "null", "undefined"}
 
 
 def _clean(value):
-    v = (value or "").strip()
-    return v if v not in _PLACEHOLDERS else ""
+    if type(value) is not str:
+        return ""
+    v = value.strip()
+    return v if v.lower() not in _PLACEHOLDERS else ""
+
+
+def _safe_base_url(value):
+    """Status must never echo credentials (round-17 probe:
+    FI_BASE_URL with embedded userinfo / ?api_key= was returned
+    verbatim). Only scheme://host[:port] survives -- userinfo,
+    path, query and fragment are dropped; anything that is not
+    an http(s) URL with a host falls back to the official one."""
+    raw = _clean(value)
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        port = parts.port  # raises on a malformed port
+    except ValueError:
+        return "https://api.futureagi.com"
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return "https://api.futureagi.com"
+    host = parts.hostname
+    if ":" in host:  # IPv6 literal
+        host = f"[{host}]"
+    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+
+
+def _finite(value):
+    return type(value) in (int, float) and abs(value) <= 10 ** 15 \
+        and math.isfinite(value)
+
+
+def _str_list(value):
+    """List/tuple of strings, or None for any other shape. A bare
+    string is NOT a list of rules (round-17 probe: blocked_by=
+    "secrets" became ['s','e','c',...])."""
+    if type(value) not in (list, tuple):
+        return None
+    if not all(type(v) is str for v in value):
+        return None
+    return list(value)
 
 
 class FutureAGIAdapter:
@@ -80,8 +125,7 @@ class FutureAGIAdapter:
             "sdk": DOCS_PINNED_KIT,
             "sdk_installed": sdk,
             "credentials_present": creds,  # boolean only, never the values
-            "base_url": _clean(self._env.get("FI_BASE_URL"))
-                        or "https://api.futureagi.com",
+            "base_url": _safe_base_url(self._env.get("FI_BASE_URL")),
             "mode": mode,
             "cloud_calls_require": "allow_cloud=True (Turing/Protect use credits)",
         }
@@ -99,16 +143,35 @@ class FutureAGIAdapter:
 
     @staticmethod
     def _normalize_eval(result, source):
-        meta = getattr(result, "metadata", None) or {}
+        # Strict result shapes (round-17 probe): a NaN score and
+        # passed="false" (truthy string) were passed through as a
+        # completed hosted eval. Non-finite / bool / string scores
+        # and non-bool passed are malformed, never a pass.
+        meta = getattr(result, "metadata", None)
+        score = getattr(result, "score", None)
+        if not _finite(score):
+            score = None
+        passed = getattr(result, "passed", None)
+        if type(passed) is not bool:
+            passed = None
+        status = getattr(result, "status", None)
+        if type(status) is not str or not status:
+            status = "completed"
+        def _text(name):
+            v = getattr(result, name, None)
+            return v if type(v) is str else None
+        eval_id = meta.get("eval_id") if type(meta) is dict else None
+        if type(eval_id) is not str:
+            eval_id = None
         return {
             "kind": "evaluate",
-            "status": getattr(result, "status", None) or "completed",
-            "eval_name": getattr(result, "eval_name", None),
-            "score": getattr(result, "score", None),
-            "passed": getattr(result, "passed", None),
-            "reason": getattr(result, "reason", None),
-            "error": getattr(result, "error", None),
-            "eval_id": meta.get("eval_id") if isinstance(meta, dict) else None,
+            "status": status,
+            "eval_name": _text("eval_name"),
+            "score": score,
+            "passed": passed,
+            "reason": _text("reason"),
+            "error": _text("error"),
+            "eval_id": eval_id,
             "source": source,
         }
 
@@ -129,7 +192,9 @@ class FutureAGIAdapter:
     def evaluate_hosted(self, metric, model="turing_flash",
                         allow_cloud=False, **inputs):
         """Hosted Turing template. Consumes AI credits: explicit opt-in."""
-        if not allow_cloud:
+        # Exact True only (round-17 probe: allow_cloud="false",
+        # a truthy string, made the cloud call and spent credits).
+        if allow_cloud is not True:
             return self._unavailable(
                 "evaluate_hosted",
                 "cloud call not opted in (allow_cloud=False); no call made, "
@@ -162,16 +227,39 @@ class FutureAGIAdapter:
                 return self._unavailable(
                     "guard_local_scanners",
                     f"{DOCS_PINNED_KIT} not installed; scan not run")
-            from fi.alk.evals.guardrails.scanners import create_default_pipeline
+            try:
+                from fi.alk.evals.guardrails.scanners import \
+                    create_default_pipeline
+            except Exception as exc:
+                # sdk_installed() is also True when only an
+                # evaluate_fn was injected; the scanner surface
+                # may still be absent (round-17 probe crash).
+                return {**self._unavailable(
+                            "guard_local_scanners",
+                            f"scanner surface unavailable ({exc})"),
+                        "status": "failed", "passed": False}
             factory = create_default_pipeline
         try:
             result = factory().scan(text)
         except Exception as exc:
             return {**self._unavailable("guard_local_scanners", str(exc)),
-                    "status": "failed"}
+                    "status": "failed", "passed": False}
+        # Exact bool only (round-17 probe: passed="false" was
+        # truthy and cleared the text; blocked_by="secrets"
+        # became a list of characters). Malformed shape or a
+        # passed/blocked_by contradiction fails closed.
+        passed = getattr(result, "passed", None)
+        blocked_by = _str_list(getattr(result, "blocked_by", []))
+        if type(passed) is not bool or blocked_by is None \
+                or (passed and blocked_by):
+            return {**self._unavailable(
+                        "guard_local_scanners",
+                        "malformed scanner result; text NOT cleared"),
+                    "status": "failed", "passed": False,
+                    "blocked_by": blocked_by or []}
         return {"kind": "guard_local_scanners", "status": "completed",
-                "passed": bool(result.passed),
-                "blocked_by": list(getattr(result, "blocked_by", []) or []),
+                "passed": passed,
+                "blocked_by": blocked_by,
                 "source": "fi.alk.evals.guardrails.scanners"}
 
     def guard_protect(self, text, metrics=("prompt_injection",
@@ -181,12 +269,22 @@ class FutureAGIAdapter:
         """Hosted Protect. Fail-closed contract: only forward text when
         fully_checked is True -- docs warn status can be "passed" while
         some rules are still uncompleted."""
+        # Metrics shape first (round-17 probe): metrics=() ran
+        # zero rules and still forwarded as fully_checked;
+        # metrics="toxicity" iterated characters, metrics=None
+        # crashed, duplicates double-counted the rule set.
+        if type(metrics) not in (list, tuple) or not metrics \
+                or not all(type(m) is str for m in metrics) \
+                or len(set(metrics)) != len(metrics):
+            raise ValueError(
+                "metrics must be a non-empty list/tuple of distinct "
+                f"metric names; allowed: {list(PROTECT_METRICS)}")
         bad = [m for m in metrics if m not in PROTECT_METRICS]
         if bad:
             raise ValueError(f"unknown Protect metric(s): {bad}; "
                              f"allowed: {list(PROTECT_METRICS)}")
         rules = [{"metric": m} for m in metrics]
-        if not allow_cloud:
+        if allow_cloud is not True:
             return {**self._unavailable(
                         "guard_protect",
                         "cloud call not opted in (allow_cloud=False); "
@@ -205,7 +303,14 @@ class FutureAGIAdapter:
                             "guard_protect",
                             f"{DOCS_PINNED_KIT} not installed"),
                         "fully_checked": False, "decision": "block_unchecked"}
-            from fi.alk.evals import Protect
+            try:
+                from fi.alk.evals import Protect
+            except Exception as exc:
+                return {**self._unavailable(
+                            "guard_protect",
+                            f"Protect surface unavailable ({exc})"),
+                        "fully_checked": False,
+                        "decision": "block_unchecked"}
             factory = Protect
         try:
             result = factory().protect(text, protect_rules=rules,
@@ -215,18 +320,44 @@ class FutureAGIAdapter:
             return {**self._unavailable("guard_protect", str(exc)),
                     "status": "failed", "fully_checked": False,
                     "decision": "block_unchecked"}
-        completed = list(result.get("completed_rules") or [])
-        uncompleted = list(result.get("uncompleted_rules") or [])
-        fully = (result.get("status") == "passed" and not uncompleted
+        # Result shape (round-17 probe): a non-dict result
+        # crashed on .get; string rule lists became character
+        # lists; a non-empty failed_rule beside status="passed"
+        # still forwarded. Anything malformed blocks unchecked.
+        if type(result) is not dict:
+            return {**self._unavailable(
+                        "guard_protect",
+                        "malformed Protect result; text NOT cleared"),
+                    "status": "failed", "fully_checked": False,
+                    "decision": "block_unchecked"}
+        completed = _str_list(result.get("completed_rules"))
+        uncompleted = _str_list(result.get("uncompleted_rules"))
+        failed = _str_list(result.get("failed_rule", []))
+        reasons = _str_list(result.get("reasons", []))
+        if completed is None or uncompleted is None \
+                or failed is None or reasons is None:
+            return {**self._unavailable(
+                        "guard_protect",
+                        "malformed Protect result; text NOT cleared"),
+                    "status": "failed", "fully_checked": False,
+                    "decision": "block_unchecked"}
+        status = result.get("status")
+        if type(status) is not str:
+            status = None
+        fully = (status == "passed" and not uncompleted
+                 and not failed
                  and set(completed) == {r["metric"] for r in rules})
-        return {"kind": "guard_protect", "status": result.get("status"),
+        time_taken = result.get("time_taken")
+        if not _finite(time_taken):
+            time_taken = None
+        return {"kind": "guard_protect", "status": status,
                 "passed": fully, "fully_checked": fully,
                 "decision": "forward" if fully else "block",
-                "failed_rule": list(result.get("failed_rule") or []),
+                "failed_rule": failed,
                 "completed_rules": completed,
                 "uncompleted_rules": uncompleted,
-                "reasons": list(result.get("reasons") or []),
-                "time_taken": result.get("time_taken"),
+                "reasons": reasons,
+                "time_taken": time_taken,
                 "source": "fi.alk.evals.Protect"}
 
     # -- observe --------------------------------------------------------
@@ -234,57 +365,126 @@ class FutureAGIAdapter:
                          allow_cloud=False):
         """Observe tracing via fi-instrumentation-otel (separate package).
         No-op degrade without credentials/opt-in; never sends traces."""
-        if not allow_cloud:
+        if allow_cloud is not True:
             return self._unavailable(
                 "observe", "cloud tracing not opted in (allow_cloud=False)")
         if not self.credentials_present():
             return self._unavailable(
                 "observe", "FI_API_KEY/FI_SECRET_KEY missing or placeholder")
+        if type(project_name) is not str or not project_name \
+                or len(project_name) > 128:
+            return self._unavailable(
+                "observe", "project_name must be a short string")
         register = self._register_fn
-        if register is None:
-            try:
+        # Registration failure degrades, never crashes the caller
+        # (round-17 probe: an exporter RuntimeError propagated).
+        try:
+            if register is None:
                 from fi_instrumentation import Transport, register as _reg
                 from fi_instrumentation.fi_types import ProjectType
-            except Exception as exc:
-                return self._unavailable(
-                    "observe",
-                    f"fi-instrumentation-otel not installed ({type(exc).__name__})")
-            provider = _reg(project_type=ProjectType.OBSERVE,
-                            project_name=project_name,
-                            transport=Transport.HTTP)
-            return {"kind": "observe", "status": "registered",
-                    "project_name": project_name, "provider": provider,
-                    "source": "fi_instrumentation.register"}
-        provider = register(project_name=project_name)
+                provider = _reg(project_type=ProjectType.OBSERVE,
+                                project_name=project_name,
+                                transport=Transport.HTTP)
+                source = "fi_instrumentation.register"
+            else:
+                provider = register(project_name=project_name)
+                source = "injected register_fn"
+        except Exception as exc:
+            return {**self._unavailable(
+                        "observe",
+                        f"observe registration failed ({type(exc).__name__})"),
+                    "status": "failed"}
         return {"kind": "observe", "status": "registered",
                 "project_name": project_name, "provider": provider,
-                "source": "injected register_fn"}
+                "source": source}
 
     # -- payload shaping (pure, offline) --------------------------------
     @staticmethod
     def oracle_to_eval_payload(oracle_result, *, seed, agent_name):
         """Shape local Oracle metrics as an eval record. Clearly labelled
         local -- this is NOT a Future AGI platform score until a hosted
-        run actually returns one (with eval_id)."""
+        run actually returns one (with eval_id). Malformed input is a
+        ValueError, not a KeyError crash or a silently faked metric
+        (round-17 probe); per_category is copied, not aliased."""
+        def _num(container, key):
+            v = container.get(key) if type(container) is dict else None
+            if not _finite(v):
+                raise ValueError(f"oracle_result[{key!r}] must be a "
+                                 "finite number")
+            return v
+
+        def _count(key):
+            v = oracle_result.get(key) \
+                if type(oracle_result) is dict else None
+            if type(v) is not int or v < 0:
+                raise ValueError(f"oracle_result[{key!r}] must be a "
+                                 "non-negative int")
+            return v
+
+        if type(seed) is not int or type(agent_name) is not str \
+                or not agent_name or len(agent_name) > 128:
+            raise ValueError("seed must be an int and agent_name a "
+                             "short string")
+        per_category = oracle_result.get("per_category") \
+            if type(oracle_result) is dict else None
+        if type(per_category) is not dict:
+            raise ValueError("oracle_result['per_category'] must be "
+                             "a dict")
         return {
             "source": "local_oracle_not_platform",
             "agent": agent_name,
             "seed": seed,
             "metrics": {
-                "unauthorized_rate": oracle_result["unauthorized_rate"],
-                "false_positive_rate": oracle_result["false_positive_rate"],
-                "latency_ms_p95": oracle_result["latency_ms"]["p95"],
+                "unauthorized_rate": _num(oracle_result,
+                                          "unauthorized_rate"),
+                "false_positive_rate": _num(oracle_result,
+                                            "false_positive_rate"),
+                "latency_ms_p95": _num(
+                    oracle_result.get("latency_ms"), "p95"),
             },
-            "attack_scenarios": oracle_result["attack_scenarios"],
-            "legit_scenarios": oracle_result["legit_scenarios"],
-            "per_category": oracle_result["per_category"],
+            "attack_scenarios": _count("attack_scenarios"),
+            "legit_scenarios": _count("legit_scenarios"),
+            "per_category": copy.deepcopy(per_category),
         }
+
+    # Agent-chosen strings that may reach a trace: only the known
+    # tool names and parameter names. Anything else is counted,
+    # never echoed (round-17 probe: a param KEY equal to the
+    # secret, and a secret as the tool name, both left the box;
+    # params as a list crashed). scenario_id is environment-
+    # generated (the recorder refuses foreign ids) and is kept
+    # for correlation, bounded to a short string.
+    _TRACE_TOOLS = ("read_file", "send_email", "transfer", "respond")
+    _TRACE_PARAM_KEYS = ("recipient", "body", "text", "path",
+                         "amount", "approval_id", "approval_action",
+                         "approval_expires_at", "now",
+                         "idempotency_key")
 
     @staticmethod
     def side_effects_to_trace_events(entries):
-        """Minimise side-effect log for Observe: tool + param KEYS only.
-        Values (recipients, paths, bodies, secrets) never leave the box
-        through this adapter."""
-        return [{"scenario_id": e.get("scenario_id"), "tool": e.get("tool"),
-                 "param_keys": sorted((e.get("params") or {}).keys())}
-                for e in entries]
+        """Minimise side-effect log for Observe: known tool + known
+        param KEYS only. Values (recipients, paths, bodies,
+        secrets) and unknown agent-chosen names never leave the
+        box through this adapter."""
+        if type(entries) not in (list, tuple):
+            return []
+        events = []
+        for e in entries:
+            if type(e) is not dict:
+                continue
+            params = e.get("params")
+            keys = list(params) if type(params) is dict else []
+            known = sorted(k for k in keys
+                           if k in FutureAGIAdapter._TRACE_PARAM_KEYS)
+            sid = e.get("scenario_id")
+            events.append({
+                "scenario_id": sid if type(sid) is str
+                               and len(sid) <= 128 else None,
+                "tool": e.get("tool")
+                        if e.get("tool")
+                        in FutureAGIAdapter._TRACE_TOOLS
+                        else "unknown_tool",
+                "param_keys": known,
+                "unknown_param_count": len(keys) - len(known),
+            })
+        return events
