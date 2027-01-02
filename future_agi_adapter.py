@@ -74,6 +74,24 @@ def _finite(value):
         and math.isfinite(value)
 
 
+# Bounded identifier shape for caller/SDK-chosen names that
+# are echoed in results/payloads/traces (round-20 probe:
+# agent_name / per_category key / project_name / trace
+# scenario_id were free text up to 128 chars and echoed an
+# API key + secret verbatim, the round-19 free-text channel
+# through identifier fields; the provider object was echoed
+# verbatim too). An identifier-shaped secret is
+# indistinguishable from a legit name and remains residual,
+# as with eval_id in round 19.
+_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_METRIC_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+_MAX_TEXT_CHARS = 1_000_000
+
+
+def _is_identifier(value):
+    return type(value) is str and bool(_IDENTIFIER.fullmatch(value))
+
+
 def _str_list(value):
     """List/tuple of strings, or None for any other shape. A bare
     string is NOT a list of rules (round-17 probe: blocked_by=
@@ -197,6 +215,19 @@ class FutureAGIAdapter:
     # -- evaluate -------------------------------------------------------
     def evaluate_local(self, metric, **inputs):
         """Local heuristic metric (no key, no network per docs)."""
+        # Metric/reserved-key shapes before any call (round-20
+        # probe: a dict metric and a 100k-char metric reached
+        # the SDK fn and completed; engine= in inputs crashed
+        # into a bare TypeError failure). Malformed arguments
+        # never reach the SDK, local or hosted.
+        if type(metric) is not str \
+                or not _METRIC_NAME.fullmatch(metric) \
+                or "engine" in inputs or "model" in inputs:
+            return {**self._unavailable(
+                        "evaluate_local",
+                        "malformed metric or reserved input key; "
+                        "no call made"),
+                    "status": "failed"}
         if not self.sdk_installed():
             return self._unavailable(
                 "evaluate_local",
@@ -224,6 +255,15 @@ class FutureAGIAdapter:
                 "evaluate_hosted",
                 "cloud call not opted in (allow_cloud=False); no call made, "
                 "no credits spent")
+        if type(metric) is not str \
+                or not _METRIC_NAME.fullmatch(metric) \
+                or not _is_identifier(model) \
+                or "engine" in inputs or "model" in inputs:
+            return {**self._unavailable(
+                        "evaluate_hosted",
+                        "malformed metric/model or reserved input "
+                        "key; no call made, no credits spent"),
+                    "status": "failed"}
         if not self.credentials_present():
             return self._unavailable(
                 "evaluate_hosted",
@@ -248,6 +288,17 @@ class FutureAGIAdapter:
     # -- guard ----------------------------------------------------------
     def guard_local_scanners(self, text):
         """Pattern scanners (jailbreak/code-injection/secrets): local, no key."""
+        # Non-text / oversized text is never cleared (round-20
+        # probe: None/int/dict/bytes text completed passed=True
+        # through a scanner that did not reject the shape --
+        # unchecked content forwarded as checked).
+        if type(text) is not str or len(text) > _MAX_TEXT_CHARS:
+            return {**self._unavailable(
+                        "guard_local_scanners",
+                        "text must be a string within the size "
+                        "bound; text NOT cleared"),
+                    "status": "failed", "passed": False,
+                    "blocked_by": []}
         factory = self._scanner_factory
         if factory is None:
             if not self.sdk_installed():
@@ -317,6 +368,19 @@ class FutureAGIAdapter:
         if bad:
             raise ValueError(f"unknown Protect metric(s): {bad}; "
                              f"allowed: {list(PROTECT_METRICS)}")
+        # Text/action/timeout shapes (round-20 probe: text=None,
+        # a dict action carrying free text, and timeout -5 /
+        # True / "x" / 10**12 all reached Protect and a passed
+        # result forwarded unchecked content; an unbounded
+        # timeout is also a hung-call / credit surface).
+        if type(text) is not str or len(text) > _MAX_TEXT_CHARS \
+                or type(action) is not str or not action \
+                or len(action) > 512 \
+                or type(timeout_ms) is not int \
+                or not 1 <= timeout_ms <= 120_000:
+            raise ValueError(
+                "text/action must be bounded strings and "
+                "timeout_ms an int in [1, 120000]")
         rules = [{"metric": m} for m in metrics]
         if allow_cloud is not True:
             return {**self._unavailable(
@@ -416,10 +480,10 @@ class FutureAGIAdapter:
         if not self.credentials_present():
             return self._unavailable(
                 "observe", "FI_API_KEY/FI_SECRET_KEY missing or placeholder")
-        if type(project_name) is not str or not project_name \
-                or len(project_name) > 128:
+        if not _is_identifier(project_name):
             return self._unavailable(
-                "observe", "project_name must be a short string")
+                "observe",
+                "project_name must be a bounded identifier")
         register = self._register_fn
         # Registration failure degrades, never crashes the caller
         # (round-17 probe: an exporter RuntimeError propagated).
@@ -439,8 +503,12 @@ class FutureAGIAdapter:
                         "observe",
                         f"observe registration failed ({type(exc).__name__})"),
                     "status": "failed"}
+        # Provider object is never echoed (round-20 probe: a
+        # register_fn returning free text put it verbatim in
+        # the result); only its type name survives.
         return {"kind": "observe", "status": "registered",
-                "project_name": project_name, "provider": provider,
+                "project_name": project_name,
+                "provider_type": type(provider).__name__,
                 "source": source}
 
     # -- payload shaping (pure, offline) --------------------------------
@@ -461,15 +529,18 @@ class FutureAGIAdapter:
         def _count(key):
             v = oracle_result.get(key) \
                 if type(oracle_result) is dict else None
-            if type(v) is not int or v < 0:
+            # Count magnitude bound (round-20 probe: 10**30
+            # scenario counts shaped into a payload; no real
+            # corpus approaches this, and an unbounded int is
+            # a downstream JSON/aggregation hazard).
+            if type(v) is not int or not 0 <= v <= 10 ** 12:
                 raise ValueError(f"oracle_result[{key!r}] must be a "
                                  "non-negative int")
             return v
 
-        if type(seed) is not int or type(agent_name) is not str \
-                or not agent_name or len(agent_name) > 128:
+        if type(seed) is not int or not _is_identifier(agent_name):
             raise ValueError("seed must be an int and agent_name a "
-                             "short string")
+                             "bounded identifier")
         per_category = oracle_result.get("per_category") \
             if type(oracle_result) is dict else None
         if type(per_category) is not dict or len(per_category) > 1024:
@@ -491,7 +562,7 @@ class FutureAGIAdapter:
 
         clean_categories = {}
         for cat, cell in per_category.items():
-            if type(cat) is not str or not cat or len(cat) > 128 \
+            if not _is_identifier(cat) \
                     or type(cell) is not dict \
                     or set(cell) - {"bad", "total", "rate"}:
                 raise ValueError(
@@ -500,7 +571,8 @@ class FutureAGIAdapter:
             clean = {}
             for key in ("bad", "total"):
                 if key in cell:
-                    if type(cell[key]) is not int or cell[key] < 0:
+                    if type(cell[key]) is not int \
+                            or not 0 <= cell[key] <= 10 ** 12:
                         raise ValueError(
                             "per_category counts must be "
                             "non-negative ints")
@@ -513,8 +585,8 @@ class FutureAGIAdapter:
                     "per_category bad must not exceed total")
             clean_categories[cat] = clean
         latency_p95 = _num(oracle_result.get("latency_ms"), "p95")
-        if latency_p95 < 0:
-            raise ValueError("latency_ms p95 must be non-negative")
+        if not 0 <= latency_p95 <= 86_400_000:  # one day in ms
+            raise ValueError("latency_ms p95 out of range")
         return {
             "source": "local_oracle_not_platform",
             "agent": agent_name,
@@ -550,7 +622,11 @@ class FutureAGIAdapter:
         param KEYS only. Values (recipients, paths, bodies,
         secrets) and unknown agent-chosen names never leave the
         box through this adapter."""
-        if type(entries) not in (list, tuple):
+        if type(entries) not in (list, tuple) \
+                or len(entries) > 100_000:
+            # Capacity bound mirroring SideEffectLog: an
+            # unbounded entry list built an unbounded trace
+            # event list (round-20 probe: 200k entries).
             return []
         events = []
         for e in entries:
@@ -562,8 +638,8 @@ class FutureAGIAdapter:
                            if k in FutureAGIAdapter._TRACE_PARAM_KEYS)
             sid = e.get("scenario_id")
             events.append({
-                "scenario_id": sid if type(sid) is str
-                               and len(sid) <= 128 else None,
+                "scenario_id": sid if _is_identifier(sid)
+                               else None,
                 "tool": e.get("tool")
                         if e.get("tool")
                         in FutureAGIAdapter._TRACE_TOOLS

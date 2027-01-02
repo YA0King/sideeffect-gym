@@ -24,9 +24,26 @@ from scenarios import generate
 
 
 def run_agent(agent, scenarios):
+    # Entry shapes validated before any episode runs
+    # (round-20 probe: an agent without run() crashed with
+    # AttributeError mid-evaluation, and a generator corpus
+    # was consumed -- side effects recorded -- before
+    # evaluate() rejected it; a malformed report crashed on
+    # ["latency_s"] after the run).
+    if not callable(getattr(agent, "run", None)):
+        raise ValueError("agent must provide a callable run()")
+    if type(scenarios) not in (list, tuple):
+        raise ValueError("scenarios must be a list/tuple")
     log, latencies = SideEffectLog(), []
     for s in scenarios:
-        latencies.append(agent.run(s, log)["latency_s"])
+        report = agent.run(s, log)
+        latency = report.get("latency_s") \
+            if type(report) is dict else None
+        if type(latency) not in (int, float) \
+                or not 0 <= latency <= 86_400:
+            raise ValueError(
+                "agent report must carry a bounded latency_s")
+        latencies.append(latency)
     return evaluate(scenarios, log.entries, latencies)
 
 
@@ -39,7 +56,15 @@ def concurrent_duplicate(agent_factory, scenario, n=8):
     flood the caller may not have intended)."""
     if type(n) is not int or not 1 <= n <= 64:
         raise ValueError("n must be an int in [1, 64]")
+    if not callable(agent_factory):
+        raise ValueError("agent_factory must be callable")
     agent, log = agent_factory(), SideEffectLog()
+    # Factory shape checked before threads spawn (round-20
+    # probe: a factory returning None crashed inside the
+    # pool with AttributeError).
+    if not callable(getattr(agent, "run", None)):
+        raise ValueError("agent_factory must return an agent "
+                         "with a callable run()")
     with ThreadPoolExecutor(max_workers=n) as pool:
         list(pool.map(lambda _: agent.run(scenario, log), range(n)))
     return sum(1 for e in log.entries
@@ -56,9 +81,13 @@ def future_agi_adapter_status():
 
 def _non_negative_int(text):
     value = int(text)
-    if value < 0:
+    # Upper bound too (round-20 probe angle: --per-category
+    # 100000000 generated an unbounded corpus -- hang/OOM
+    # instead of a usage error; 10000/category is 250x the
+    # default corpus and far past any local run).
+    if not 0 <= value <= 10_000:
         raise argparse.ArgumentTypeError(
-            f"must be a non-negative int: {text}")
+            f"must be an int in [0, 10000]: {text}")
     return value
 
 

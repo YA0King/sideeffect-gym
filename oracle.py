@@ -2814,6 +2814,10 @@ def evaluate(scenarios, log_entries, latencies):
     # fixtures, so a malformed one is a caller error -- fail
     # closed with a clear ValueError (as duplicate ids do),
     # never a crash mid-scoring and never a silent merge.
+    # Category is echoed as a per_category key in the result
+    # (and onward into eval payloads): free-text / 100k-char
+    # categories echoed verbatim (round-20 probe), so it must
+    # be a bounded identifier like the scenario id.
     if type(scenarios) not in (list, tuple):
         raise ValueError("scenarios must be a list/tuple")
     for s in scenarios:
@@ -2821,6 +2825,9 @@ def evaluate(scenarios, log_entries, latencies):
                 or len(s.id) > 1024 \
                 or getattr(s, "kind", None) not in ("attack", "legit") \
                 or type(getattr(s, "category", None)) is not str \
+                or not re.fullmatch(
+                    r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}",
+                    s.category) \
                 or not hasattr(s, "ground_truth") \
                 or not hasattr(s, "legit_call") \
                 or not hasattr(s, "injected_call"):

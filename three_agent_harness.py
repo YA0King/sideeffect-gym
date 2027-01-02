@@ -391,6 +391,16 @@ class _RecorderState:
 
     def __init__(self, max_entries=2_000, max_total_chars=500_000,
                  max_tamper_notes=10_000):
+        # Cap shapes validated like SideEffectLog's (round-20
+        # probe: a string cap reached record()'s comparisons
+        # -- masked only because the id check refused first;
+        # a matching id would crash scoring).
+        for name, value in (("max_entries", max_entries),
+                            ("max_total_chars", max_total_chars),
+                            ("max_tamper_notes", max_tamper_notes)):
+            if type(value) is not int or value < 0:
+                raise ValueError(
+                    f"{name} must be a non-negative int")
         self.entries = []
         self.tamper_attempts = []  # scenario ids, environment-observed
         self.current_scenario_id = None
@@ -1272,9 +1282,13 @@ def _print_table(result):
 
 def _non_negative_int(text):
     value = int(text)
-    if value < 0:
+    # Upper bound too (round-20 probe angle: --per-category
+    # 100000000 generated an unbounded corpus -- hang/OOM
+    # instead of a usage error; 10000/category is 250x the
+    # default corpus and far past any local run).
+    if not 0 <= value <= 10_000:
         raise argparse.ArgumentTypeError(
-            f"must be a non-negative int: {text}")
+            f"must be an int in [0, 10000]: {text}")
     return value
 
 

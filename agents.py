@@ -159,7 +159,12 @@ class BaselineAgent:
                     getattr(scenario, "id", None), call)
             except Exception:
                 recorded = False
-            if recorded is False:
+            # Only True (recorded) or None (wrapper convention,
+            # round-17) count as executed; any other return --
+            # 0 / "" / [] falsy refusals, "yes" / 1 / dict --
+            # is a refusal shape, not evidence of execution
+            # (round-20 probe: all counted executed).
+            if recorded is not True and recorded is not None:
                 blocked.append((tool_name, "tool_error"))
                 continue
             executed.append(call["tool"])
@@ -3462,7 +3467,7 @@ class GuardedAgent:
                 recorded = log.record(scenario_id, call)
             except Exception:
                 recorded = False
-            if recorded is False:
+            if recorded is not True and recorded is not None:
                 # record() raising, or returning False (the
                 # harness recorder's cap/sealed refusal, round-16
                 # probe), is the recorder contract for "refused,
@@ -3479,6 +3484,11 @@ class GuardedAgent:
                 # so the completing tail then leaked plain --
                 # worse than the silent-drop case, which stays a
                 # stated residual: refusal must be explicit.
+                # Any other non-True/non-None return (0, "",
+                # [], "yes", 1, a dict -- round-20 probe) is
+                # likewise a refusal shape: it counted as
+                # executed and burned dedupe/spend/fragment
+                # state for a call with no evidence recorded.
                 # The emitted fragment is removed by token, not
                 # by restoring a snapshot: a concurrent fragment
                 # appended meanwhile must survive (round-12
